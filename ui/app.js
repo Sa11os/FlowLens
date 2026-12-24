@@ -139,7 +139,7 @@ function ordered(apps,sort){
   return [...apps].sort((a,b)=>weight(b)-weight(a)||(sort==='name'?0:b.count-a.count)||a.name.localeCompare(b.name));
 }
 function live(){
-  if(homeDays){renderHome();draw();return;}
+  if(homeDays){renderHome();renderTimeline();draw();return;}
   const frame=frozen?.frame||data;
   const menu=$('adapter'),old=menu.value;
   const physical=frame.links.some(l=>l.physical);
@@ -181,6 +181,11 @@ function live(){
     ink($('leaders'),appRows(ordered(data.apps,data.app_error?'count':'speed').slice(0,4)));
     $('appNote').textContent=data.app_error?'应用流量受限，已按连接数排序。请查看设置与诊断。':'按整机实时速度排序，点击应用查看详情及防火墙操作';
   }
+  renderTimeline();
+  draw();
+}
+function renderTimeline(){
+  const away=data.away;
   const events=[...data.alerts];
   if(away){
     events.push({at:away.to,title:'界面重新连接',detail:`关窗 ${duration(away.to-away.from)}，记录 ${format(total(away))}`,warn:away.partial});
@@ -192,7 +197,6 @@ function live(){
     const note=esc(profileNames[e.detail]||e.detail);
     return `<li class="${e.warn?'warn':e.ok?'safe':''}"><time title="${stamp(e.at)}">${clock(e.at)}</time>${esc(e.title)}<small title="${note}">${note}</small></li>`;
   }).join(''));
-  draw();
 }
 function setFrozen(on){
   frozen=on&&data?{frame:data,samples:samples.slice()}:null;

@@ -27,8 +27,10 @@ function sendQuery(q,quiet,channel=q.kind){
   const prior=pending.get(channel);
   if(prior&&quiet&&Date.now()-prior.at<6000)return;
   const id='q'+(++querySerial);
-  pending.set(channel,{q,id,at:Date.now()});
+  const entry={q,id,at:Date.now()};
+  pending.set(channel,entry);
   request('query',{...q,id});
+  return entry;
 }
 window.queryResult=(id,result,error)=>{
   for(const [kind,entry] of pending){
@@ -39,7 +41,7 @@ window.queryResult=(id,result,error)=>{
       if(view==='live'&&homeDays){renderHome();draw();}
     }else if(kind==='rank'){
       rank={query:entry.q,result,error};
-      if(view==='live'&&$('rankBy').value==='chart')displayRank();
+      if(view==='live'&&!homeDays&&$('rankBy').value==='chart')displayRank();
     }else if(kind==='events'){
       if(error||!result)ink($('events'),empty(error||'读取事件失败'));
       else renderEvents(result,entry.q);
@@ -54,16 +56,20 @@ window.queryResult=(id,result,error)=>{
   }
 };
 
+function homeRange(){
+  if(homeDays>0)return calendar(homeDays);
+  const end=Math.floor((data?.saved||data?.at||Date.now())/60000)*60000;
+  return timed(end+homeDays*60000,end);
+}
 function loadHome(quiet=false){
   if(!homeDays||!connected||view!=='live'||!data)return;
-  const q={...calendar(homeDays),kind:'usage',adapter:$('adapter').value};
+  const q={...homeRange(),kind:'usage',adapter:$('adapter').value};
   const prior=pending.get('home');
   // One request per saved minute, not per real-time frame. Ignore stale replies.
   const key=JSON.stringify(q), minute=Math.floor((data.saved||0)/60000);
   if(quiet&&home?.key===key&&home?.minute===minute&&!home.error)return;
   if(quiet&&prior&&JSON.stringify(prior.q)===key&&Date.now()-prior.at<6000)return;
-  sendQuery(q,quiet,'home');
-  const entry=pending.get('home');
+  const entry=sendQuery(q,quiet&&(!prior||JSON.stringify(prior.q)===key),'home');
   if(entry){entry.key=key;entry.minute=minute;}
 }
 function renderHome(){
@@ -81,6 +87,7 @@ function renderHome(){
   for(const [id,value] of [['homeRx',result?.total.rx],['homeTx',result?.total.tx],['homeTotal',result?total(result.total):null]])
     $(id).innerHTML=format(value,false,true);
   $('homeCovered').innerHTML=result?duration(result.covered_ms,true):'—';
+  $('scope').title='已保存历史，未采集时段不会估算';
   $('scope').textContent=result?'已保存的流量用量（字节，非实时速率）':'等待历史结果';
   $('session').textContent=result?'空白区间表示无记录；完整覆盖时长见上方':'';
   ink($('leaders'),!result?empty(home?.error||'正在读取历史'):q.adapter?empty('单网卡不提供应用归因，请切回整机汇总'):totalsTable(result.apps,true));
@@ -95,29 +102,34 @@ function setHome(button){
   $('span').hidden=$('liveUnit').hidden=$('pause').hidden=$('rankBy').hidden=Boolean(homeDays);
   $('homeDetails').hidden=!homeDays;
   $('homeInfo').textContent='';
-  $('livePlot').setAttribute('aria-label',homeDays?'历史流量趋势，使用左右方向键查看':'实时速率图，使用左右方向键逐点查看');
+  $('livePlot').setAttribute('aria-label',homeDays?'历史流量趋势，使用左右方向键查看，按回车查看对应时段':'实时速率图，使用左右方向键逐点查看');
   $('livePlot').querySelector('canvas').setAttribute('aria-label',homeDays?'历史上下行用量堆叠图':'实时上下行速度趋势');
   if(homeDays){if(frozen)setFrozen(false);loadHome();}
   else loadRank();
   if(data)live();
 }
 all('[data-home]').forEach(b=>b.onclick=()=>setHome(b));
-$('homeDetails').onclick=()=>{
+function openHomeDetails(selection=null){
   if(!homeDays)return;
-  const q=home?.query||calendar(homeDays);
+  const q=selection||home?.query||homeRange();
   $('source').value='current';$('appSearch').value='';
   // Transfer historical scope even when the dedicated report has never loaded.
   const menu=$('histAdapter'),id=$('adapter').value;
   if(id&&![...menu.options].some(o=>o.value===id)){const option=document.createElement('option');option.value=id;option.textContent=$('adapter').selectedOptions[0]?.textContent||id;menu.append(option);}
   menu.value=id;
-  days=homeDays;custom=null;zoom=null;usagePage=0;
-  const b=document.querySelector('[data-days="'+days+'"]');
+  days=selection||homeDays<0?0:homeDays;custom=null;zoom=null;usagePage=0;
+  const b=days?document.querySelector('[data-days="'+days+'"]'):null;
   if(b)pick('period',b);
   else {days=0;custom=q;pick('period',document.querySelector('[data-days="0"]'));}
   $('dateRange').hidden=Boolean(days);
-  if(!days){$('from').value=q.from+'T00:00';$('to').value=dayAt(localDay(q.to,1))+'T00:00';}
+  if(!days){const dt=at=>dayAt(at)+'T'+clock(at,false);$('from').value=dt(q.start_ms||localDay(q.from));$('to').value=dt(q.end_ms||localDay(q.to,1));}
   go('usage');
-};
+}
+$('homeDetails').onclick=()=>openHomeDetails();
+function selectHomeInterval(a,b){
+  if(!home?.result||pending.has('home'))return;
+  openHomeDetails(home.result.granularity==='day'?{from:a.label,to:b.label}:timed(a.at,b.end));
+}
 
 function loadRank(){
   if(homeDays||!connected||view!=='live'||$('rankBy').value!=='chart'||!data.saved)return;

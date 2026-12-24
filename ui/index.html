@@ -49,7 +49,7 @@
       </div>
       <div class="controls home-period">
         <div class="segments" id="homePeriod" role="group" aria-label="首页历史范围">
-          <button data-home="0" aria-pressed="true">实时</button><button data-home="1">今天</button><button data-home="7">7 天</button><button data-home="30">30 天</button><button data-home="90">90 天</button><button data-home="365">1 年</button>
+          <button data-home="0" aria-pressed="true">实时</button><button data-home="-60">1 小时</button><button data-home="-1440">24 小时</button><button data-home="1">今天</button><button data-home="7">7 天</button><button data-home="30">30 天</button><button data-home="90">90 天</button><button data-home="365">1 年</button>
         </div>
         <button class="link" id="homeDetails" hidden>查看详细用量<i data-i="right"></i></button><span id="homeInfo" class="muted" role="status"></span>
       </div>
@@ -85,7 +85,7 @@
         <div class="footnote" id="appNote"></div>
       </article>
       <article>
-        <div class="heading"><h2>采集时间轴</h2><button class="link" data-go="guard">全部事件<i data-i="right"></i></button></div>
+        <div class="heading"><h2>最近采集事件</h2><button class="link" data-go="guard">全部事件<i data-i="right"></i></button></div>
         <ol id="timeline"></ol>
       </article>
     </div>

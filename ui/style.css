@@ -209,3 +209,5 @@ dialog::backdrop{background:#13244752}
 .home-period .segments button{padding-inline:clamp(7px,1.2vw,16px)}
 
 .app-icon{width:25px;height:25px;object-fit:contain;flex:none}
+
+.home-period .segments{flex-wrap:wrap}

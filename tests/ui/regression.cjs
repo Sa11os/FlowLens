@@ -27,6 +27,7 @@ const answer=(q,n=1024)=>{const at=+new Date(q.from+'T00:00'); w.queryResult(q.i
 try{
   assert.equal(errors.length,0,errors.map(e=>e.message).join(';'));
   click('[data-home="365"]');const year=query();assert.equal((Date.parse(year.to)-Date.parse(year.from))/86400000,364);
+  answer(year,1024);assert.equal(w.eval('historyIntervals(home.result,home.query).length'),365);assert.equal(w.eval('historyIntervals(home.result,home.query).filter(b=>!b.present).length'),364);
   click('[data-home="7"]');const week=query();assert.equal((Date.parse(week.to)-Date.parse(week.from))/86400000,6);
   answer(year,4096);assert.equal($('homeRx').textContent,'—','old response ignored');
   answer(week,1024);assert.match($('homeRx').textContent,/1\.00 KiB/);assert.equal($('homeMetrics').hidden,false);
@@ -34,6 +35,9 @@ try{
   $('adapter').value='historic';$('adapter').onchange();const adapter=query();assert.equal(adapter.adapter,'historic');answer(adapter,2048);assert.match($('homeRx').textContent,/2\.00 KiB/);assert.match($('leaders').textContent,/单网卡/);
   click('#homeDetails');const details=query();assert.equal(details.adapter,'historic');assert.equal(details.from,week.from);assert.equal($('usage').hidden,false);
   click('[data-view="live"]');const restored=query();answer(restored);click('[data-home="0"]');assert.equal($('liveMetrics').hidden,false);assert.equal($('homeMetrics').hidden,true);
+  click('[data-home="-60"]');const hour=query();assert.equal(hour.end_ms-hour.start_ms,3600000);
+  click('[data-home="-1440"]');const day=query();assert.equal(day.end_ms-day.start_ms,86400000);
+  click('#homeDetails');const rolling=query();assert.equal(rolling.start_ms,day.start_ms);assert.equal(rolling.end_ms,day.end_ms);
   click('#settings');assert.ok(messages.includes('startup:get'));w.startupState({available:true,enabled:false,silent:false});assert.equal($('silentStart').disabled,true);
   $('autoStart').click();assert.equal($('silentStart').disabled,false);$('silentStart').click();$('saveStartup').click();assert.ok(messages.includes('startup:set:[true,true]'));
   w.startupState({available:true,enabled:true,silent:true});assert.equal($('saveStartup').disabled,false);$('autoStart').click();$('saveStartup').click();assert.ok(messages.includes('startup:set:[false,false]'));

@@ -329,3 +329,53 @@ fn isolated_legacy_read_and_bounded_input() -> Result<()> {
     assert_eq!(before, fs::read(&path)?);
     Ok(())
 }
+
+#[test]
+fn year_view_uses_daily_totals_without_filling_missing_days() -> Result<()> {
+    let dir = Scratch::new()?;
+    let path = dir.file();
+    let first = NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
+    let rows = (0..365)
+        .filter(|&d| d != 100)
+        .map(|d| {
+            let date = first + chrono::Days::new(d);
+            let local = Local
+                .from_local_datetime(&date.and_hms_opt(12, 0, 0).unwrap())
+                .earliest()
+                .unwrap();
+            Sample {
+                at: local.timestamp_millis(),
+                offset_seconds: local.offset().local_minus_utc(),
+                instance: "year".into(),
+                seq: d + 1,
+                usage: Bytes { rx: 100, tx: 25 },
+                apps: vec![("fixture.exe".into(), Bytes { rx: 60, tx: 20 })],
+                adapters: vec![("nic-1".into(), Bytes { rx: 90, tx: 10 })],
+                covered_ms: 1000,
+                app_ms: 1000,
+                ..Sample::default()
+            }
+        })
+        .collect::<Vec<_>>();
+    History::open(&path)?.write(&rows, &Retention::default())?;
+    let mut q = span("2025-01-01", "2025-12-31");
+    let result = query(&path, &q)?;
+    assert_eq!(result["granularity"], "day");
+    assert_eq!(result["buckets"].as_array().unwrap().len(), 364);
+    assert_eq!(result["total"], json!({"rx":36400,"tx":9100}));
+    assert_eq!(result["covered_ms"], 364000);
+    assert_eq!(result["apps"][0]["rx"], 21840);
+    let missing = (first + chrono::Days::new(100)).to_string();
+    assert!(
+        !result["buckets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|b| b["label"] == missing)
+    );
+    q.adapter = "nic-1".into();
+    let adapter = query(&path, &q)?;
+    assert_eq!(adapter["total"], json!({"rx":32760,"tx":3640}));
+    assert!(adapter["apps"].as_array().unwrap().is_empty());
+    Ok(())
+}

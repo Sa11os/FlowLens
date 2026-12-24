@@ -14,6 +14,7 @@ mod reports;
 mod rules;
 mod startup;
 mod traffic;
+mod traffic_types;
 mod writer;
 use anyhow::{Context, Result, bail, ensure};
 use client::{Command, Endpoint};

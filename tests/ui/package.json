@@ -1,1 +1,12 @@
-{"name":"flowlens-ui-regression","private":true,"scripts":{"test":"node regression.cjs"},"devDependencies":{"jsdom":"26.1.0"}}
+{
+  "name": "flowlens-ui-regression",
+  "private": true,
+  "scripts": {
+    "test": "node regression.cjs",
+    "test:browser": "node browser.cjs"
+  },
+  "devDependencies": {
+    "jsdom": "26.1.0",
+    "playwright": "1.62.1"
+  }
+}

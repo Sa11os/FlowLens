@@ -13,10 +13,14 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "history/archive.rs"]
 mod archive;
+#[path = "history/read.rs"]
 mod read;
 #[cfg(test)]
+#[path = "history/tests.rs"]
 mod tests;
+#[path = "history/write.rs"]
 mod write;
 
 pub use archive::{backup, damaged, restore, snapshot_legacy};

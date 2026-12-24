@@ -1,9 +1,14 @@
 [package]
-name = "flowlens-portable-icons-test"
+name = "flowlens-portable-regression"
 version = "0.0.0"
 edition = "2024"
 publish = false
 
-[dependencies]
+[dev-dependencies]
 base64 = "=0.22.1"
 png = "=0.18.1"
+anyhow = "=1.0.104"
+chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
+rusqlite = { version = "=0.40.2", features = ["bundled", "backup", "hooks"] }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.157"

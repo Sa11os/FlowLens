@@ -204,7 +204,7 @@ for(const host of all('.plot')){
   host.onpointermove=track;
   host.onpointerleave=()=>{if(!drag){cursor=null;draw();}};
   host.onpointerdown=e=>{
-    if(view!=='usage'||!chart?.points.length||e.button!==0)return;
+    if((view!=='usage'&&!(view==='live'&&homeDays))||!chart?.points.length||e.button!==0)return;
     track(e);
     if(cursor.x<chart.left||cursor.x>chart.right)return;
     host.setPointerCapture(e.pointerId);
@@ -215,7 +215,7 @@ for(const host of all('.plot')){
     track(e);
     const a=nearest(Math.min(drag.x,cursor.x)),b=nearest(Math.max(drag.x,cursor.x));
     drag=null;
-    selectInterval(a,b);
+    if(view==='live'&&homeDays)selectHomeInterval(a,b);else selectInterval(a,b);
   };
   host.onpointercancel=host.onblur=()=>{clearCursor();draw();};
   host.onkeydown=e=>{
@@ -229,6 +229,7 @@ for(const host of all('.plot')){
     const list=chart.points;
     const point=cursor?nearest(cursor.x):list.at(-1);
     if(e.key==='Enter'&&view==='usage')return selectInterval(point,point);
+    if(e.key==='Enter'&&view==='live'&&homeDays)return selectHomeInterval(point,point);
     if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
     e.preventDefault();
     const offset=list.indexOf(point)+(e.key==='ArrowLeft'?-1:1);
