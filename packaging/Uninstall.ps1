@@ -31,5 +31,6 @@ foreach ($name in $Binaries) {
 if (-not (Get-ChildItem -LiteralPath $ProgramDir -Force)) {
     [IO.Directory]::Delete($ProgramDir, $false)
 }
+Remove-FlowLensUserStartup
 Write-Host "FlowLens uninstalled. Local history, settings, and backups retained at $DataDir"
 Write-Host 'Existing Windows firewall rules remain active.'

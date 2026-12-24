@@ -199,6 +199,13 @@
         <div class="footer"><button class="primary" id="save">保存设置</button></div>
       </article>
       <article>
+        <div class="heading"><h2>启动选项</h2></div>
+        <div class="line"><label for="autoStart">登录 Windows 时自动打开界面</label><input type="checkbox" id="autoStart" disabled></div>
+        <div class="line"><label for="silentStart">静默启动（最小化至任务栏）</label><input type="checkbox" id="silentStart" disabled></div>
+        <div class="footnote" id="startupNote" role="status">正在读取当前账户启动设置。采集服务的开机启动独立管理。</div>
+        <div class="footer"><button class="primary" id="saveStartup" disabled>保存启动选项</button></div>
+      </article>
+      <article>
         <div class="heading"><h2>历史保留期</h2><span class="muted">单位为天</span></div>
         <div id="retention"></div>
         <div class="footnote">缩短保留期将清理超期记录。建议先备份历史数据。</div>

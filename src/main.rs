@@ -11,6 +11,7 @@ mod probe;
 mod protection;
 mod reports;
 mod rules;
+mod startup;
 mod traffic;
 mod writer;
 use anyhow::{Context, Result, bail, ensure};
@@ -25,7 +26,10 @@ use tao::{
     dpi::LogicalSize,
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder},
-    platform::{run_return::EventLoopExtRunReturn, windows::WindowBuilderExtWindows},
+    platform::{
+        run_return::EventLoopExtRunReturn,
+        windows::{WindowBuilderExtWindows, WindowExtWindows},
+    },
     window::{Icon, WindowBuilder},
 };
 use wry::{WebContext, WebViewBuilder, WebViewBuilderExtWindows};
@@ -92,7 +96,15 @@ fn main() -> Result<()> {
             dev.request(monitor::Call::Stop)?;
             Ok(())
         }
-        None | Some("--apps") | Some("--dev") => {
+        None | Some("--apps") | Some("--dev") | Some("--startup") => {
+            if args.first().is_some_and(|s| s == "--startup") {
+                ensure!(
+                    args.len() == 1 || args.len() == 2 && args[1] == "--silent",
+                    "启动参数有误"
+                );
+            }
+            let silent = args.first().is_some_and(|s| s == "--startup")
+                && args.get(1).is_some_and(|s| s == "--silent");
             let dir = user_dir()?;
             let endpoint = if host::status() == "missing"
                 && (cfg!(debug_assertions) || args.iter().any(|s| s == "--dev"))
@@ -103,7 +115,8 @@ fn main() -> Result<()> {
             } else {
                 Endpoint::Service
             };
-            let result = window(dir, endpoint, args.iter().any(|s| s == "--apps"));
+            let result =
+                window_with_startup(dir, endpoint, args.iter().any(|s| s == "--apps"), silent);
             if let Err(e) = &result {
                 admin::dialog(&format!("{e:#}"), false);
             }
@@ -114,6 +127,15 @@ fn main() -> Result<()> {
 }
 
 fn window(dir: PathBuf, endpoint: Endpoint, show_apps: bool) -> Result<()> {
+    window_with_startup(dir, endpoint, show_apps, false)
+}
+
+fn window_with_startup(
+    dir: PathBuf,
+    endpoint: Endpoint,
+    show_apps: bool,
+    silent: bool,
+) -> Result<()> {
     let smoke = matches!(endpoint, Endpoint::Smoke(_));
     let reopening = smoke && dir.join("last-smoke.json").is_file();
     fs::create_dir_all(&dir)?;
@@ -140,7 +162,8 @@ fn window(dir: PathBuf, endpoint: Endpoint, show_apps: bool) -> Result<()> {
         .with_taskbar_icon(icon)
         .with_inner_size(LogicalSize::new(1190., 790.))
         .with_min_inner_size(LogicalSize::new(830., 600.))
-        .with_visible(!smoke)
+        .with_focused(!silent)
+        .with_visible(!smoke && !silent)
         .build(&events)?;
     let proxy = events.create_proxy();
     let mut context = WebContext::new(Some(dir.join("WebView2")));
@@ -182,6 +205,15 @@ fn window(dir: PathBuf, endpoint: Endpoint, show_apps: bool) -> Result<()> {
         .build(&window)
         .context("WebView2 初始化失败，请检查 WebView2 Runtime")?;
 
+    if silent && !smoke {
+        // Visible on the taskbar but do not activate the desktop or hide it
+        // from its owner. Clicking the icon restores the normal window.
+        use windows_sys::Win32::UI::WindowsAndMessaging::{SW_SHOWMINNOACTIVE, ShowWindow};
+        unsafe {
+            ShowWindow(window.hwnd() as _, SW_SHOWMINNOACTIVE);
+        }
+    }
+
     let (tx, rx) = mpsc::sync_channel(32);
     let proxy = events.create_proxy();
     let worker = std::thread::Builder::new()
@@ -222,6 +254,24 @@ fn window(dir: PathBuf, endpoint: Endpoint, show_apps: bool) -> Result<()> {
                         ready = true;
                         tx.try_send(Command::Ui("ready".into()))
                             .map_err(|e| e.to_string())
+                    }
+                    "startup:get" if !smoke => {
+                        let _ = web.evaluate_script(&format!(
+                            "window.startupState({})",
+                            serde_json::json!(startup::state())
+                        ));
+                        Ok(())
+                    }
+                    s if !smoke && s.starts_with("startup:set:") => {
+                        let result =
+                            serde_json::from_str::<(bool, bool)>(&s["startup:set:".len()..])
+                                .map_err(anyhow::Error::from)
+                                .and_then(|(on, quiet)| startup::set(on, quiet));
+                        let _ = web.evaluate_script(&format!(
+                            "window.startupState({})",
+                            serde_json::json!(startup::state())
+                        ));
+                        result.map_err(|e| e.to_string())
                     }
                     "monitor" if !smoke => protection::open_monitor(),
                     "firewall" if !smoke => protection::open_firewall(),

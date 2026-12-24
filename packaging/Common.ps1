@@ -48,6 +48,18 @@ function Get-FlowLensSetupFailure([int]$ProcessId, [datetime]$Since, [string]$Sc
     }
 }
 
+function Remove-FlowLensUserStartup {
+    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    # Only remove our conventionally named entry. Other startup items and
+    # other users' registry hives are deliberately untouched.
+    try {
+        if ($null -ne (Get-ItemProperty -LiteralPath $key -Name 'FlowLens' -ErrorAction SilentlyContinue)) {
+            Remove-ItemProperty -LiteralPath $key -Name 'FlowLens' -ErrorAction Stop
+        }
+    }
+    catch { Write-Warning "Could not clear this account's FlowLens startup entry: $_" }
+}
+
 function Invoke-FlowLensElevation([string]$Script, [string[]]$Options) {
     if (-not [Environment]::Is64BitProcess) { throw 'Run from 64-bit Windows PowerShell.' }
     Assert-FlowLensLocalPath $Script
@@ -68,6 +80,7 @@ function Invoke-FlowLensElevation([string]$Script, [string[]]$Options) {
     if ([IO.Path]::GetFileName($Script) -eq 'Install.ps1') {
         Write-Host 'FlowLens service installed. Open FlowLens from the desktop shortcut.'
     } else {
+        Remove-FlowLensUserStartup
         Write-Host 'FlowLens uninstalled. Machine history retained in ProgramData\FlowLens.'
     }
     exit 0

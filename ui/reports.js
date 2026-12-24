@@ -454,3 +454,20 @@ $('purgeFrom').oninput=$('purgeTo').oninput=()=>$('purgeTo').setCustomValidity('
 applyTheme();
 diagnostics();
 post('ready');
+
+// OS state is authoritative. The developer/smoke build does not write Run.
+window.startupState=state=>{
+  $('autoStart').checked=Boolean(state.enabled);
+  $('silentStart').checked=Boolean(state.silent);
+  $('autoStart').disabled=$('saveStartup').disabled=!state.available;
+  $('silentStart').disabled=!state.available||!state.enabled;
+  $('startupNote').textContent=state.error||'仅当前 Windows 账户；系统启动应用设置可覆盖此注册项。后台采集服务独立运行，手动打开始终显示主窗口。';
+};
+$('autoStart').onchange=()=>{
+  $('silentStart').disabled=!$('autoStart').checked;
+  if(!$('autoStart').checked)$('silentStart').checked=false;
+};
+$('saveStartup').onclick=()=>{
+  $('saveStartup').disabled=true;
+  post('startup:set:'+JSON.stringify([$('autoStart').checked,$('silentStart').checked]));
+};

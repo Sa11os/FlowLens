@@ -88,6 +88,7 @@ function go(next){
     loadEvents();
   }
   if(view==='usage')loadUsage();
+  if(view==='prefs')post('startup:get');
   if(view==='live'){loadRank();loadHome();}
   window.scrollTo(0,0);
   render();
