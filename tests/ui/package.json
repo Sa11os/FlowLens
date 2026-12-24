@@ -1,0 +1,1 @@
+{"name":"flowlens-ui-regression","private":true,"scripts":{"test":"node regression.cjs"},"devDependencies":{"jsdom":"26.1.0"}}

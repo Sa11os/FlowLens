@@ -21,7 +21,7 @@ const icon = name => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" st
 all('[data-i]').forEach(el=>el.innerHTML=icon(el.dataset.i));
 
 let data, frozen=null, page=0, range=900, mode='summary', view='live', bits=false;
-let samples=[], lastRead=0, toastTimer, lastFrame=0, pendingApp='';
+let appIcons={}, samples=[], lastRead=0, toastTimer, lastFrame=0, pendingApp='';
 let connection='starting', connected=false;
 const perPage=14;
 const stateLabel={missing:'服务待安装',stopped:'服务已停止',starting:'正在启动',unknown:'服务状态未知',running:'正在连接',reconnecting:'正在重连'};
@@ -98,7 +98,13 @@ function appName(name){
   const colors=['#245cc3','#06775b','#ac5115','#714ac6','#1d7799'];
   const idx=[...name].reduce((n,ch)=>(n+ch.charCodeAt(0))%colors.length,0);
   const label=esc(Array.from(name)[0]?.toUpperCase()||'?');
-  return `<span class="app" title="${esc(name)}"><b class="mark" style="--color:${colors[idx]}">${label}</b><strong>${esc(name)}</strong></span>`;
+  const key=name.toLowerCase(),map=appIcons;
+  const image=map&&Object.hasOwn(map,key)?map[key]:null;
+  // Only the desktop's bounded generated PNG is accepted, never URLs or SVG.
+  const valid=typeof image==='string'&&image.length<=5500&&/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(image);
+  const mark=valid?`<img class="app-icon" src="${image}" alt="" width="25" height="25">`:
+    `<b class="mark" style="--color:${colors[idx]}">${label}</b>`;
+  return `<span class="app" title="${esc(name)}">${mark}<strong>${esc(name)}</strong></span>`;
 }
 function tableHeader(names,cls=''){
   return `<div class="row ${cls} labels">${names.map(n=>'<span>'+n+'</span>').join('')}</div>`;
@@ -322,6 +328,7 @@ window.receive=frame=>{
   connection='running';
   const changed=!first&&frame.saved!==data.saved;
   data=frame;
+  if(frame.icons&&typeof frame.icons==='object')appIcons=frame.icons;
   if(reconnect){
     $('pause').disabled=$('liveUnit').disabled=false;
     loadRank();

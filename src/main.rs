@@ -4,6 +4,7 @@ mod app_stats;
 mod client;
 mod history;
 mod host;
+mod icons;
 mod monitor;
 mod network;
 mod pipe;

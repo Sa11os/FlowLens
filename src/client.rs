@@ -259,6 +259,7 @@ struct Desktop {
     prefs: Preferences,
     settings: Option<Settings>,
     details: Details,
+    icons: Option<crate::icons::DesktopIcons>,
     previous: Bookmark,
     last: Bookmark,
     away: Value,
@@ -290,6 +291,9 @@ impl Desktop {
             }
             let _ = guard.lock_shared();
         }
+        let icons = (!matches!(endpoint, Endpoint::Smoke(_)))
+            .then(crate::icons::DesktopIcons::new)
+            .flatten();
         Self {
             _presence: presence,
             root,
@@ -297,6 +301,7 @@ impl Desktop {
             prefs,
             settings: None,
             details: Details::default(),
+            icons,
             previous,
             last: Bookmark::default(),
             away: Value::Null,
@@ -328,6 +333,9 @@ impl Desktop {
             retention: serde_json::from_value(v["retention"].clone())?,
         });
         self.details.update(&mut v);
+        if let Some(icons) = &mut self.icons {
+            icons.update(&mut v);
+        }
         v["settings"]["bits"] = json!(self.prefs.bits);
         v["prefs"] = json!(self.prefs);
         v["away"] = self.away.clone();

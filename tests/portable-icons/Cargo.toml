@@ -1,0 +1,9 @@
+[package]
+name = "flowlens-portable-icons-test"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+base64 = "=0.22.1"
+png = "=0.18.1"
