@@ -1,0 +1,386 @@
+// Only the latest response for each page may change its visible query.
+let report=null,displayedQuery=null,eventQuery=null,querySerial=0;
+let days=1,usagePage=0,eventPage=0,custom=null,zoom=null,eventCustom=null;
+let rank=null;
+const pending=new Map();
+window.resetHistory=()=>{
+  pending.clear();
+  samples=[];
+  rank=eventQuery=report=displayedQuery=null;
+  zoom=null;
+  usagePage=eventPage=0;
+  $('eventExport').disabled=$('export').disabled=true;
+  for(const id of ['total','received','sent','covered','reportDates','histRange'])$(id).textContent='—';
+  for(const id of ['timeline','events','historyApps','leaders'])ink($(id),'');
+  if(data){
+    data.away=null;
+    data.alerts=[];
+    data.samples=[];
+  }
+  setFrozen(false);
+  if(view==='usage')loadUsage();
+  if(view==='guard')loadEvents();
+};
+function sendQuery(q,quiet,channel=q.kind){
+  if(!connected||!data)return;
+  const prior=pending.get(channel);
+  if(prior&&quiet&&Date.now()-prior.at<6000)return;
+  const id='q'+(++querySerial);
+  pending.set(channel,{q,id,at:Date.now()});
+  request('query',{...q,id});
+}
+window.queryResult=(id,result,error)=>{
+  for(const [kind,entry] of pending){
+    if(entry.id!==id)continue;
+    pending.delete(kind);
+    if(kind==='rank'){
+      rank={query:entry.q,result,error};
+      if(view==='live'&&$('rankBy').value==='chart')displayRank();
+    }else if(kind==='events'){
+      if(error||!result)ink($('events'),empty(error||'读取事件失败'));
+      else renderEvents(result,entry.q);
+    }else{
+      if(error||!result){
+        warning($('reportWarning'),error||'读取历史失败');
+        $('export').disabled=true;
+        $('historyScope').textContent='历史查询失败';
+      }else renderUsage(result,entry.q);
+    }
+    return;
+  }
+};
+function loadRank(){
+  if(!connected||view!=='live'||$('rankBy').value!=='chart'||!data.saved)return;
+  const end=Math.floor(data.saved/60000)*60000;
+  const q={...timed(end-range*1000,end),kind:'usage'};
+  if(!rank?.error&&rank?.query.start_ms===q.start_ms&&rank.query.end_ms===q.end_ms)return;
+  rank=null;
+  sendQuery(q,false,'rank');
+}
+function displayRank(){
+  if(!rank?.result){
+    ink($('leaders'),empty(rank?.error||'正在读取完整分钟的应用用量'));
+    $('appNote').textContent='应用排名按已保存的整机流量计算';
+    return;
+  }
+  ink($('leaders'),totalsTable(rank.result.apps,true));
+  const q=rank.query;
+  $('appNote').textContent=clock(q.start_ms,false)+' 至 '+clock(q.end_ms,false)+' · 按已保存的完整分钟汇总'+(rank.result.more?' · 占比以排名前 100 项计算':'');
+}
+function calendar(span){
+  const end=new Date(data?.at||Date.now());
+  const start=new Date(end);
+  start.setDate(start.getDate()-span+1);
+  return {from:ymd(start),to:ymd(end)};
+}
+function timed(start,end){
+  return {from:dayAt(start),to:dayAt(end-1),start_ms:start,end_ms:end};
+}
+function dates(q){
+  if(q.start_ms)return stamp(q.start_ms).slice(0,16)+' 至 '+stamp(q.end_ms).slice(0,16);
+  return q.from===q.to?q.from:q.from+' 至 '+q.to;
+}
+function loadUsage(quiet=false){
+  if(!connected)return;
+  const when=zoom||custom||calendar(days||1);
+  const legacy=$('source').value==='legacy';
+  const adapter=legacy?'':$('histAdapter').value;
+  const q={...when,legacy,adapter,kind:'usage',offset:usagePage*100,filter:adapter?'':$('appSearch').value.trim()};
+  if(!quiet){
+    clearCursor();
+    $('historyScope').textContent='正在读取用量';
+    $('export').disabled=true;
+    warning($('reportWarning'),'');
+  }
+  sendQuery(q,quiet);
+}
+function renderUsage(result,q){
+  if(displayedQuery&&dates(displayedQuery)!==dates(q))clearCursor();
+  report=result;displayedQuery=q;
+  warning($('reportWarning'),'');
+  const adapter=q.adapter,old=q.legacy;
+  const menu=$('histAdapter');
+  const names=new Map(data.links.map(l=>[l.id,l.name]));
+  const ids=new Set(result.adapters);
+  if(adapter)ids.add(adapter);
+  ink(menu,'<option value="">整机自动汇总</option>'+[...ids].map(id=>
+    `<option value="${esc(id)}">${esc(names.get(id)||id)}</option>`).join(''));
+  menu.value=adapter;
+  menu.disabled=old;
+  $('reportDates').textContent=dates(q);
+  $('total').innerHTML=format(total(result.total),false,true);
+  $('received').innerHTML=format(result.total.rx,false,true);
+  $('sent').innerHTML=format(result.total.tx,false,true);
+  $('covered').innerHTML=old?'—':duration(result.covered_ms,true);
+  $('covered').title=old?'旧版记录缺少采集时长':duration(result.covered_ms);
+  const unit={minute:'分钟',hour:'小时',day:'日'}[result.granularity];
+  $('historyScope').textContent=(old?'旧版独立记录':'已保存记录')+' · 按'+unit+'汇总'+(q.start_ms?' · 按可用精度取整':'');
+  $('export').disabled=!result.buckets.length;
+  $('zoomHint').hidden=Boolean(zoom);
+  $('resetRange').hidden=!zoom;
+  $('histRange').textContent=old?'应用按日记录':adapter?'':'应用采集 '+duration(result.app_ms)+(result.lost?' · 事件丢失 '+result.lost:'');
+  $('appSearch').disabled=Boolean(adapter);
+  const note=adapter?'应用归因基于整机事件，请切回整机自动汇总。':
+    old&&q.start_ms?'旧版应用用量按日保存，请选择完整自然日。':
+    q.filter&&!result.apps.length?'该时段暂无匹配应用':'';
+  ink($('historyApps'),note?empty(note):totalsTable(result.apps));
+  updatePager('hist',usagePage,result.more);
+  $('histPager').hidden=!result.more&&!usagePage;
+  if(view==='usage')draw();
+}
+function setDays(button){
+  days=Number(button.dataset.days);
+  pick('period',button);
+  $('dateRange').hidden=days!==0;
+  zoom=null;usagePage=0;
+  if(days){
+    custom=null;
+    if(view==='usage')loadUsage();
+  }else{
+    // Prefill the last effective interval rather than losing a prior selection.
+    const q=displayedQuery||calendar(1);
+    const dt=at=>dayAt(at)+'T'+clock(at,false);
+    $('from').value=dt(q.start_ms||localDay(q.from));
+    $('to').value=dt(q.end_ms||localDay(q.to,1));
+    custom={from:q.from,to:q.to,start_ms:q.start_ms||0,end_ms:q.end_ms||0};
+    $('from').focus();
+  }
+}
+function selectInterval(a,b){
+  if(!displayedQuery||pending.has('usage'))return;
+  if(report.granularity==='day'){
+    zoom={from:a.label,to:b.label};
+  }else{
+    zoom=timed(a.at,b.end);
+  }
+  usagePage=0;
+  loadUsage();
+}
+function updatePager(key,n,more){
+  $(key+'Prev').disabled=n===0;
+  $(key+'Next').disabled=!more;
+  $(key+'Page').textContent=`第 ${n+1} 页`;
+}
+$('resetRange').onclick=()=>{zoom=null;usagePage=0;loadUsage();};
+$('query').onclick=()=>{
+  if(!$('from').reportValidity()||!$('to').reportValidity())return;
+  const from=+new Date($('from').value),to=+new Date($('to').value);
+  if(!(from>0&&to>from))return toast('结束时间应晚于起始时间');
+  if(to-from>1096*86400000)return toast('请选择 1095 天以内的时间段');
+  zoom=null;usagePage=0;
+  custom=timed(from,to);
+  loadUsage();
+};
+$('export').onclick=()=>{
+  if(!displayedQuery||!connected)return toast('请先连接服务并查询记录');
+  request('export',{...displayedQuery,offset:0,id:'csv'+(++querySerial)});
+};
+all('[data-days]').forEach(button=>button.onclick=()=>setDays(button));
+$('source').onchange=()=>{usagePage=0;$('histAdapter').value='';loadUsage();};
+$('histAdapter').onchange=()=>{usagePage=0;loadUsage();};
+$('histPrev').onclick=()=>{usagePage=Math.max(0,usagePage-1);loadUsage();};
+$('histNext').onclick=()=>{usagePage++;loadUsage();};
+
+function loadEvents(quiet=false){
+  if(!connected)return;
+  const span=Number($('eventPeriod').value);
+  const q={...(span?calendar(span):eventCustom),kind:'events',
+    level:$('eventFilter').value,offset:eventPage*100,filter:$('eventSearch').value.trim()};
+  if(!quiet)$('eventExport').disabled=true;
+  sendQuery(q,quiet);
+}
+function renderEvents(result,q){
+  eventQuery=q;
+  $('eventExport').disabled=!connected||!result.events.length;
+  const items=result.events.map(e=>{
+    const note=esc(profileNames[e.detail]||e.detail);
+    const count=e.count>1?' × '+e.count:'';
+    return `<button class="event" data-at="${e.at}"><time title="${stamp(e.at)}">${stamp(e.at).slice(5)}</time>
+      <span class="${e.warn?'warn':''}">${esc(e.title)}${count}</span>
+      <span class="path">${note}</span><i>${icon('right')}</i></button>`;
+  }).join('');
+  ink($('events'),items||empty(q.filter?'该时段暂无匹配事件':'该时段暂无事件记录'));
+  updatePager('event',eventPage,result.more);
+  if(view==='guard'&&result.events.length){
+    const read=Math.max(lastRead,result.events[0].at);
+    if(read>lastRead){
+      lastRead=read;
+      savePrefs();
+      $('badge').hidden=!data.alerts.some(a=>a.at>lastRead);
+    }
+  }
+}
+$('events').onclick=e=>{
+  const at=Number(e.target.closest('[data-at]')?.dataset.at);
+  if(!at)return;
+  $('source').value='current';
+  $('histAdapter').value='';
+  $('appSearch').value='';
+  // Older records may only support whole-day queries.
+  const age=Math.round((Date.parse(dayAt(data.at))-Date.parse(dayAt(at)))/86400000);
+  const center=Math.floor(at/60000)*60000;
+  const when=age<data.retention.minutes?timed(center-15*60000,center+16*60000):{from:dayAt(at),to:dayAt(at)};
+  days=0;custom=when;zoom=null;usagePage=0;
+  pick('period',document.querySelector('[data-days="0"]'));
+  $('dateRange').hidden=false;
+  $('from').value=stamp(when.start_ms||localDay(when.from)).slice(0,16).replace(' ','T');
+  $('to').value=stamp(when.end_ms||localDay(when.to,1)).slice(0,16).replace(' ','T');
+  go('usage');
+};
+$('eventPrev').onclick=()=>{eventPage=Math.max(0,eventPage-1);loadEvents();};
+$('eventNext').onclick=()=>{eventPage++;loadEvents();};
+$('eventFilter').onchange=()=>{eventPage=0;loadEvents();};
+$('eventPeriod').onchange=()=>{
+  const customDates=$('eventPeriod').value==='0';
+  $('eventDates').hidden=!customDates;
+  if(customDates){
+    eventCustom={from:eventQuery?.from||calendar(30).from,to:eventQuery?.to||calendar(30).to};
+    $('eventFrom').value=eventCustom.from;
+    $('eventTo').value=eventCustom.to;
+    $('eventFrom').focus();
+  }else{eventPage=0;loadEvents();}
+};
+$('eventQuery').onclick=()=>{
+  if(!$('eventFrom').reportValidity()||!$('eventTo').reportValidity())return;
+  const from=$('eventFrom').value,to=$('eventTo').value;
+  if(from>to||Date.parse(to)-Date.parse(from)>=1095*86400000)return toast('请选择 1 至 1095 天的事件范围');
+  eventCustom={from,to};
+  eventPage=0;loadEvents();
+};
+$('eventExport').onclick=()=>{
+  if(connected&&eventQuery)request('export',{...eventQuery,offset:0,id:'csv'+(++querySerial)});
+};
+function delayed(fn){
+  let timer;
+  return ()=>{clearTimeout(timer);timer=setTimeout(fn,250);};
+}
+$('eventSearch').oninput=delayed(()=>{eventPage=0;loadEvents();});
+$('appSearch').oninput=delayed(()=>{usagePage=0;loadUsage();});
+
+// Display options belong to the user. Collection settings apply to the machine.
+const scheme=matchMedia('(prefers-color-scheme: dark)');
+const keepLabels={minutes:'分钟汇总',hours:'小时汇总',days:'每日汇总',events:'监测事件'};
+const keepKeys=Object.keys(keepLabels);
+$('retention').innerHTML=keepKeys.map(key=>`<div class="line">
+  <label for="keep-${key}">${keepLabels[key]}</label>
+  <input type="number" min="1" max="3650" step="1" id="keep-${key}" required>
+</div>`).join('');
+function applyTheme(){
+  const theme=$('theme').value;
+  document.documentElement.classList.toggle('dark',theme==='dark'||theme==='auto'&&scheme.matches);
+  draw();
+}
+function savePrefs(){request('prefs',{theme:$('theme').value,read:lastRead});}
+$('theme').onchange=()=>{applyTheme();savePrefs();};
+scheme.addEventListener('change',applyTheme);
+function modeLabel(mode){
+  return {service:'Windows 系统服务',portable:'开发后台进程',smoke:'隔离自检'}[mode]||'等待连接';
+}
+function recordList(id,rows){
+  ink($(id),rows.map(([k,v,cls=''])=>`<div class="line"><dt>${esc(k)}</dt><dd class="${cls}">${esc(v)}</dd></div>`).join(''));
+}
+function diagnostics(){
+  const state=connected?modeLabel(data.mode):stateLabel[connection]||'等待连接';
+  const maintenance=data?.maintenance;
+  const paths={
+    service:'%ProgramData%\\FlowLens',
+    portable:'%LOCALAPPDATA%\\FlowLens\\portable',
+    smoke:'隔离自检目录'
+  };
+  recordList('health',[
+    ['运行状态',state,connected?'safe':'warn'],
+    ['采集启动',data?.started?stamp(data.started):'—'],
+    ['最后采样',data?.at?stamp(data.at):'—'],
+    ['应用采集',connected?data.app_error||'ETW 正常':'—',connected&&data.app_error?'warn':''],
+    ['丢失事件',data?.lost??'—'],
+  ]);
+  recordList('storage',[
+    ['数据库占用',format(data?.db_bytes)],
+    ['诊断日志',format(data?.log_bytes)],
+    ['最后保存',data?.saved?stamp(data.saved):'等待保存'],
+    ['待写入样本',data?.backlog??'—'],
+    ['上次维护',maintenance?stamp(maintenance.at)+' · '+maintenance.message:'暂无维护记录'],
+    ['数据目录',paths[data?.mode]||'连接后显示'],
+    ['CSV 导出','%LOCALAPPDATA%\\FlowLens\\Exports'],
+  ]);
+  $('startService').disabled=connected||connection==='starting';
+  $('stopService').disabled=!connected;
+  $('restore').disabled=connection!=='stopped';
+  $('restore').title=$('restore').disabled?'停止采集后可恢复最近一次手工备份':'恢复最近一次手工备份';
+  $('serviceNote').textContent=connection==='stopped'?'流量统计已暂停。启动服务可继续采集，也可以先恢复最近一次手工备份。':
+    data?.mode==='portable'?'开发后台在关窗后继续采集，重启后需手动打开。安装系统服务可随 Windows 自动启动。':
+    connected?'关窗或注销后继续统计整机流量。停止采集会产生历史缺口。':'界面将自动重试连接。请核对服务及本机查看权限。';
+  for(const id of ['backup','purge','save','saveRetention'])$(id).disabled=!connected;
+}
+function syncSettings(first,reconnect){
+  if(first){
+    lastRead=data.prefs?.read||0;
+    $('theme').value=data.prefs?.theme||'auto';
+    applyTheme();
+  }
+  if(reconnect||view!=='prefs'){
+    bits=Boolean(data.settings.bits);
+    $('unit').value=$('liveUnit').value=bits?'bits':'bytes';
+    $('limit').value=data.settings.limit;
+    for(const k of keepKeys)$('keep-'+k).value=data.retention[k];
+  }
+  $('source').querySelector('[value=legacy]').disabled=!data.legacy;
+  if(!data.legacy)$('source').value='current';
+}
+function confirmAction(title,text,action,dates=false){
+  $('confirmTitle').textContent=title;
+  $('confirmText').textContent=text;
+  $('purgeRange').hidden=!dates;
+  $('confirmAction').textContent=title;
+  $('confirmAction').onclick=()=>{
+    if(action()!==false)$('confirm').close();
+  };
+  $('confirm').showModal();
+}
+function saveSettings(limit,bits,retention){
+  if(!connected)return toast('请先连接采集服务');
+  request('settings',{limit,bits,retention});
+}
+$('liveUnit').onchange=()=>{
+  if(!connected)return;
+  bits=$('liveUnit').value==='bits';
+  $('unit').value=$('liveUnit').value;
+  saveSettings(data.settings.limit,bits,data.retention);
+  render();
+};
+$('save').onclick=()=>{
+  if(!$('limit').reportValidity())return;
+  bits=$('unit').value==='bits';
+  $('liveUnit').value=$('unit').value;
+  saveSettings($('limit').valueAsNumber,bits,data.retention);
+};
+$('saveRetention').onclick=()=>{
+  const retention={};
+  for(const key of keepKeys){
+    const field=$('keep-'+key);
+    if(!field.reportValidity())return;
+    retention[key]=field.valueAsNumber;
+  }
+  if(retention.minutes>retention.hours||retention.hours>retention.days)return toast('保留天数需满足分钟汇总 ≤ 小时汇总 ≤ 每日汇总');
+  saveSettings(data.settings.limit,bits,retention);
+};
+$('retry').onclick=$('reconnect').onclick=()=>post('refresh');
+$('startService').onclick=()=>post('service:start');
+$('stopService').onclick=()=>post('service:stop');
+$('backup').onclick=()=>post('backup');
+$('restore').onclick=()=>post('restore');
+$('purge').onclick=()=>{
+  const yesterday=dayAt(localDay(dayAt(data.at),-1));
+  $('purgeTo').setCustomValidity('');
+  for(const el of [$('purgeFrom'),$('purgeTo')]){el.max=yesterday;el.value='';}
+  confirmAction('清理记录','将清理所选日期内的整机历史和事件，包含起止两天。请选择已结束的日期。',()=>{
+    if(!$('purgeFrom').reportValidity()||!$('purgeTo').reportValidity())return false;
+    const from=$('purgeFrom').value,to=$('purgeTo').value;
+    if(from>to){$('purgeTo').setCustomValidity('结束日期应等于或晚于起始日期');$('purgeTo').reportValidity();return false;}
+    request('clear',{from,to});
+  },true);
+};
+$('purgeFrom').oninput=$('purgeTo').oninput=()=>$('purgeTo').setCustomValidity('');
+applyTheme();
+diagnostics();
+post('ready');

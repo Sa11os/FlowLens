@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>FlowLens · 流量总览交互稿</title>
+<style>
+*{box-sizing:border-box}
+:root{--bg:#f1f4f8;--paper:white;--ink:#152a45;--dim:#586d84;--line:#e0e6ed;--rx:#1c5fe4;--tx:#bf570c;--good:#08765a;--pale:#eef4ff;--chart:#2170ed;--orange:#e37822;--warn:#a05600;--alert:#fff0d8}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "Segoe UI Variable","Segoe UI","Microsoft YaHei UI",sans-serif;font-variant-numeric:tabular-nums}
+header{background:var(--paper);border-bottom:1px solid var(--line)}
+.container{width:min(1376px,100% - 56px);margin:auto}
+.row,.group,.brand,.status,.controls,.app,.bar,.metric span{display:flex;align-items:center}
+.row{justify-content:space-between;gap:12px}
+header .row{min-height:68px;padding:10px 0;flex-wrap:wrap}
+.brand{font-size:23px;font-weight:700;letter-spacing:-.7px;gap:10px}
+.brand svg{width:34px;height:34px}
+h1,h2{font-size:16px;font-weight:600;letter-spacing:0;margin:0}
+h1{border-left:1px solid var(--line);padding-left:20px;margin-left:10px}
+button,select{font:inherit;color:inherit;cursor:pointer;border:0;background:transparent}
+button:focus-visible,select:focus-visible,#chart:focus-visible{outline:2px solid var(--rx);outline-offset:2px}
+button{height:30px;padding:0 14px;border-radius:6px}
+button:hover{color:var(--rx)}
+button[aria-pressed=true]{background:var(--paper);color:var(--rx);font-weight:600;box-shadow:0 1px 3px #1d37601f}
+.group{background:var(--bg);padding:3px;border-radius:8px;gap:2px}
+.controls{font-size:13px;gap:12px;color:var(--dim)}
+main{padding:20px 0}
+section{border:1px solid var(--line);border-radius:13px;background:var(--paper);min-width:0}
+#trend{padding:16px 24px 0}
+.status{gap:9px;color:var(--good);font-size:13px;font-weight:600}
+.status:before{content:"";width:8px;height:8px;border-radius:50%;background:#13a57d;box-shadow:0 0 0 4px #14aa8018}
+.status small{margin-left:10px;color:var(--dim);font-weight:400}
+select{border:1px solid var(--line);background:var(--paper);padding:0 8px;height:34px;border-radius:7px}
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:13px 0 7px}
+.metric{padding-left:clamp(15px,3.2vw,56px);position:relative}
+.metric:first-child{padding-left:0}
+.metric:nth-child(3):before{content:"";width:1px;background:var(--line);position:absolute;inset:6px auto 7px 0}
+.metric span{gap:6px;color:var(--dim);font-size:13px}
+.metric b{font-size:clamp(24px,3.1vw,38px);line-height:1.35;letter-spacing:-.9px;font-weight:600}
+.metric small{margin-left:7px;font-size:14px}
+small,.sub{font-size:12px;color:var(--dim)}
+.metric i{font-size:18px;font-weight:bold;line-height:16px;font-style:normal}
+.down,.down small,.down span{color:var(--rx)}
+.up,.up small,.up span{color:var(--tx)}
+#chart{height:clamp(202px,28vh,358px);position:relative;touch-action:pan-y;cursor:crosshair}
+#chart svg{display:block;width:100%;height:100%;overflow:visible;font:12px "Segoe UI","Microsoft YaHei UI",sans-serif;fill:var(--dim)}
+#tip{pointer-events:none;position:absolute;top:42px;background:#122841f5;color:#fff;box-shadow:0 4px 12px #1127451f;padding:10px 13px;border-radius:7px;font-size:12px;line-height:1.8;white-space:pre-line;min-width:123px}
+.caption{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;border-top:1px solid var(--line);gap:6px;padding:11px 0;color:var(--dim);font-size:12px}
+.caption b{font-weight:600;color:var(--good)}
+.caption .warn{color:var(--warn)}
+.split{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(310px,1fr);gap:16px;margin-top:16px}
+.heading{padding:14px 20px;min-height:54px}
+#scope{height:29px;font-size:12px}
+.heading:has(#scope){padding-block:10px}
+table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:right;font-size:13px}
+th,td{padding:6px 12px;border-top:1px solid var(--line)}
+th{font-weight:400;font-size:12px;color:var(--dim)}
+th:first-child,td:first-child{text-align:left;padding-left:20px}
+th:last-child,td:last-child{padding-right:20px;width:31%}
+td{height:42px}
+.app{font-weight:500;gap:9px}
+.app svg{width:24px;height:24px;border-radius:6px;padding:4px}
+.bar{justify-content:end;gap:8px}
+.bar i{background:var(--bg);height:6px;border-radius:3px;width:55%;overflow:hidden}
+.bar i span{display:block;background:var(--chart);height:100%;border-radius:3px}
+.bar b{font-weight:500;min-width:3em}
+ol{padding:0 20px 0 22px;list-style:none;margin:0}
+li{display:flex;gap:14px;position:relative;align-items:baseline;font-size:13px;padding:4px 0 13px 17px}
+li:before{content:"";width:7px;height:7px;position:absolute;left:0;top:11px;background:var(--good);border-radius:50%}
+li[data-level=alert]:before{background:var(--orange)}
+li[data-level=info]:before{background:var(--chart)}
+li:not(:last-child):after{content:"";position:absolute;left:3px;top:20px;bottom:-9px;border-left:1px solid var(--line)}
+time{color:var(--dim);font-size:12px}
+li small{display:block;margin-top:3px}
+@media(max-width:980px){
+ .container{width:calc(100% - 32px)}.split{grid-template-columns:minmax(0,1.65fr) minmax(270px,1fr)}
+ .bar i{display:none}th:last-child,td:last-child{width:auto}td,th{padding-inline:6px}
+ .heading{padding-inline:15px}ol{padding-inline:14px}li{gap:8px}.status small{margin-left:1px}
+}
+@media(max-width:790px){
+ .split{grid-template-columns:1fr}.bar i{display:block}header .row{justify-content:center}
+ .status small{display:none}.metric{padding-left:8px}.metric:nth-child(3):before{display:none}
+ .metric small{font-size:12px;margin-left:3px}#trend{padding-inline:14px}
+}
+@media(max-width:640px){
+ .container{width:calc(100% - 20px)}main{padding-top:10px}
+ .metrics{grid-template-columns:1fr 1fr;gap:12px}.metric{padding:0}
+ #trend>.row{flex-wrap:wrap;gap:8px}.controls{font-size:12px;gap:6px}button{padding-inline:10px}
+ .bar i{display:none}.heading{flex-wrap:wrap;gap:5px}.app{gap:5px}.app svg{width:18px;height:18px;padding:2px}
+ table{font-size:12px}th:first-child,td:first-child{padding-left:9px}th:last-child,td:last-child{padding-right:9px}td,th{padding-inline:3px}
+}
+@media(prefers-color-scheme:dark){
+ :root{color-scheme:dark;--bg:#101924;--paper:#182436;--ink:#e0eafa;--line:#304154;--dim:#a9bcd2;--rx:#78b1ff;--tx:#ffad72;--good:#5ad4b3;--pale:#203450;--chart:#69a9ff;--orange:#ffaa61;--warn:#ffd096;--alert:#56371a}
+}
+</style>
+<header><div class="container row">
+  <div class="brand"><svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#205de4"/><g fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round"><path d="M6 16c7 0 7-8 13-4s6 5 11-1"/><path d="M6 24c7 0 7-8 13-4s6 5 11-1"/></g></svg>FlowLens<h1>流量总览</h1></div>
+  <div class="controls">模拟场景<div class="group" id="scene" role="group" aria-label="演示场景">
+    <button value="before">关窗前</button><button value="after" aria-pressed="true">重开后</button><button value="gap">采集有缺口</button>
+  </div></div>
+</div></header>
+<main class="container">
+  <section id="trend" aria-label="实时流量">
+    <div class="row">
+      <div class="status">后台服务运行中<small id="updated"></small></div>
+      <div class="controls">
+        <select id="unit" aria-label="速率单位"><option>MiB/s</option><option>Mbps</option></select>
+        <div class="group" id="range" role="group" aria-label="图表时间范围"><button value="1">1 分钟</button><button value="5">5 分钟</button><button value="15" aria-pressed="true">15 分钟</button></div>
+      </div>
+    </div>
+    <div class="metrics" aria-live="polite">
+      <div class="metric down"><span><i>↓</i>下载速度</span><div id="rx"></div></div>
+      <div class="metric up"><span><i>↑</i>上传速度</span><div id="tx"></div></div>
+      <div class="metric"><span>今日累计</span><div id="today"></div></div>
+      <div class="metric"><span id="period"></span><div id="usage"></div></div>
+    </div>
+    <div id="chart" tabindex="0" role="group" aria-label="整机速率图，使用左右方向键查看每秒样本">
+      <svg id="graph" role="img" aria-label="下载与上传速率"></svg><div id="tip" hidden></div>
+    </div>
+    <div class="caption"><span id="coverage"></span><span id="summary"></span></div>
+  </section>
+  <div class="split">
+    <section>
+      <div class="row heading"><h2>应用用量排行</h2>
+        <div class="controls"><small id="ranking"></small>
+          <select id="scope" aria-label="排行时段"><option value="chart">跟随图表</option><option value="closed">关窗期间</option></select>
+        </div>
+      </div>
+      <table aria-label="应用流量排行"><thead><tr><th>应用</th><th>下载</th><th>上传</th><th>应用流量占比</th></tr></thead><tbody id="apps"></tbody></table>
+    </section>
+    <section><div class="row heading"><h2>采集时间轴</h2><small>本机时间</small></div><ol id="timeline"></ol></section>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const appIcons = [
+  ['浏览器','#2366de','M2 10h16M10 2c-5 5-5 11 0 16M10 2c5 5 5 11 0 16M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0'],
+  ['云盘同步','#04806f','M5 16a4 4 0 0 1-1-8 6 6 0 0 1 12 1 3.5 3.5 0 0 1-1 7M10 17V9m-3 3 3-3 3 3'],
+  ['开发工具','#714ac6','M6 5l-5 5 5 5m8-10 5 5-5 5M12 3 8 17'],
+  ['即时通讯','#1d7799','M6 16l-3 2v-4a8 7 0 1 1 3 2M6 9h.4m3.4 0h.4m3.4 0h.4']
+];
+// The timeline runs from 14:00 to 14:25. Each point represents one second.
+function pulse(t,a,b,s){return 1/(1+Math.exp((a-t)/s))/(1+Math.exp((t-b)/s))}
+const samples = Array.from({length:1501},(_,t)=>{
+  const noise = Math.sin(t*244.31)*134.13;
+  const envelope = 2.3 + 8*pulse(t,70,270,16) + 15*pulse(t,345,465,15)
+    + 7*pulse(t,600,716,12) + 11*pulse(t,785,924,20) + 4*pulse(t,937,995,5)
+    + 18*pulse(t,1035,1185,11) + 7*pulse(t,1220,1290,13)+ 12*pulse(t,1380,1510,23);
+  const rx=Math.max(0.2,envelope*(1+0.09*Math.sin(t/10)+0.08*Math.cos(t/3.5)+0.07*(noise%1)));
+  const tx=(0.8+rx*.09+5.8*pulse(t,1240,1310,6)+2*pulse(t,660,820,23))*(1+.15*Math.cos(t/7)+.08*(noise%1));
+  return {rx,tx};
+});
+let scene='after', minutes=15, start, end, margin, width, height, y, x;
+const clock=t=>'14:'+String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0');
+const missing=t=>scene==='gap'&&t>1140&&t<=1200;
+const scale=()=> $('unit').selectedIndex ? 8.388608 : 1;
+const rate=n=>(n*scale()).toFixed(2);
+function sum(a,b){
+  const total={rx:0,tx:0,loss:0};
+  for(let i=a+1;i<=b;i++){
+    if(missing(i)){total.loss++;continue}
+    total.rx+=samples[i].rx;total.tx+=samples[i].tx;
+  }
+  return total;
+}
+function amount(mib){
+  return mib>=1024 ? (mib/1024).toFixed(2)+' GiB' : mib.toFixed(1)+' MiB';
+}
+function metric(id,label){
+  const [number,unit]=label.split(' ');
+  $(id).innerHTML='<b>'+number+'</b><small>'+unit+'</small>';
+}
+function dashboard(){
+  const after=scene!=='before';
+  end=after?1500:900;start=end-minutes*60;
+  const now=samples[end], total=sum(0,end), windowTotal=sum(after?900:300,end);
+  $('updated').textContent='已保存至 '+clock(end);
+  $('period').textContent=after?(scene==='gap'?'关窗期间已记录':'关窗期间用量'):'近 10 分钟用量';
+  metric('rx',rate(now.rx)+' '+$('unit').value);
+  metric('tx',rate(now.tx)+' '+$('unit').value);
+  metric('today',amount(8.7*1024+total.rx+total.tx));
+  metric('usage',amount(windowTotal.rx+windowTotal.tx));
+  const loss=sum(start,end).loss;
+  $('coverage').innerHTML='整机自动汇总　'+(loss?'<b class="warn">图中缺失 '+loss+' 秒</b>':'<b>图中采集完整</b>');
+  $('summary').textContent=after?'关窗 10 分钟，已记录 '+(600-windowTotal.loss)/60+' 分钟':'关闭窗口后，后台服务继续统计';
+  if(!after)$('scope').value='chart';
+  $('scope').hidden=!after;
+  const closedOnly=$('scope').value==='closed';
+  const range=closedOnly?windowTotal:sum(start,end);
+  $('ranking').textContent=(closedOnly?'14:15 – 14:25':'近 '+minutes+' 分钟')+(range.loss?' · 部分缺失':'');
+  const rows=appIcons.map(([label,color,path],i)=>{
+    const rx=range.rx*[.51,.24,.165,.055][i],tx=range.tx*[.18,.61,.075,.09][i];
+    return {label,color,path,rx,tx,bytes:rx+tx};
+  }).sort((a,b)=>b.bytes-a.bytes);
+  const appTotal=rows.reduce((s,r)=>s+r.bytes,0);
+  $('apps').innerHTML=rows.map(({label,color,path,rx,tx,bytes})=>{
+    const share=(100*bytes/appTotal).toFixed(1);
+    return '<tr><td><div class="app"><svg viewBox="0 0 20 20" aria-hidden="true" style="background:'+color+'"><path d="'+path+'" fill="none" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'+label+'</div></td><td>'+amount(rx)+'</td><td>'+amount(tx)+'</td><td><div class="bar"><i><span style="width:'+share+'%"></span></i><b>'+share+'%</b></div></td></tr>';
+  }).join('');
+  const closed=[900,'关闭界面','后台服务持续运行','info'];
+  const high=samples.findIndex((_,i)=>i>900 && samples.slice(i-9,i+1).every(s=>s.tx>=5));
+  const opened=[1500,'重新连接服务','已读取最近 15 分钟的采样','ok'];
+  const events={
+    before:[[900,'用量已保存','网卡和应用计量正常','ok'],[660,'网卡在线','正在使用以太网','info'],[0,'整点汇总完成','已生成上一小时的用量记录','ok']],
+    after:[opened,[high,'持续高上传','上传已连续 10 秒超过 5 MiB/s','alert'],closed],
+    gap:[opened,[1200,'采集恢复','已重新建立网卡基线','ok'],[1140,'采集中断','缺失 60 秒，曲线保留空白','alert']]
+  };
+  $('timeline').innerHTML=events[scene].map(([t,title,note,level])=>'<li data-level="'+level+'"><time>'+clock(t)+'</time><div>'+title+'<small>'+note+'</small></div></li>').join('');
+  draw();
+}
+function draw(){
+  const w=$('chart').clientWidth,h=$('chart').clientHeight;
+  const f=scale(),max=f===1?30:250;
+  margin=w<500?28:35;width=w-margin-18;height=h-59;
+  x=t=>margin+(t-start)/(end-start)*width;
+  y=v=>height+29-v*f/max*height;
+  let svg='<defs><linearGradient id="fade" x2="0" y2="1"><stop stop-color="var(--chart)" stop-opacity=".22"/><stop offset="1" stop-color="var(--chart)" stop-opacity=".015"/></linearGradient><pattern id="lost" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M0 8L8 0" stroke="var(--warn)" stroke-opacity=".24"/></pattern></defs>';
+  if(scene!=='before'){
+    const left=x(Math.max(900,start)),center=(left+x(end))/2;
+    svg+='<rect x="'+left+'" width="'+(x(end)-left)+'" y="1" height="'+(height+28)+'" fill="var(--pale)"/><text x="'+center+'" y="17" text-anchor="middle" style="fill:var(--rx)">界面关闭期间</text>';
+    if(start<900)svg+='<path d="M'+left+' 1V'+y(0)+'" stroke="var(--rx)" stroke-dasharray="4 4" opacity=".45"/>';
+  }
+  for(let i=0;i<=5;i++){
+    const py=y(max/f*i/5);
+    svg+='<path d="M'+margin+' '+py+'h'+width+'" stroke="var(--line)" stroke-dasharray="'+(i?'3 4':'none')+'"/><text x="'+(margin-9)+'" y="'+(py+4)+'" text-anchor="end">'+(i*max/5)+'</text>';
+  }
+  const ticks=w<540?3:5;
+  for(let i=0;i<=ticks;i++){
+    const t=start+(end-start)*i/ticks;
+    svg+='<text x="'+(i===ticks?w-1:x(t))+'" y="'+(h-8)+'" text-anchor="'+(i===ticks?'end':'middle')+'">'+clock(t).slice(0,minutes===1||t%60?8:5)+'</text>';
+  }
+  if(scene==='gap'&&start<1200){
+    const a=x(1140),b=x(1200);
+    svg+='<rect x="'+a+'" y="29" width="'+(b-a)+'" height="'+height+'" fill="var(--alert)"/><rect x="'+a+'" y="29" width="'+(b-a)+'" height="'+height+'" fill="url(#lost)"/>';
+  }
+  for(const key of ['rx','tx']){
+    let d='',first=0,last=0;
+    for(let t=start;t<=end+1;t++){
+      if(t>end||missing(t)){
+        if(d){
+          if(key==='rx') svg+='<path d="'+d+' L'+last+' '+y(0)+' H'+first+'Z" fill="url(#fade)"/>';
+          svg+='<path d="'+d+'" fill="none" stroke="var(--'+(key==='rx'?'chart':'orange')+')" stroke-width="1.9" stroke-linejoin="round"/>';
+          d='';
+        }
+      }else{
+        last=+x(t).toFixed(2);if(!d)first=last;
+        d+=(d?'L':'M')+last+' '+y(samples[t][key]).toFixed(2);
+      }
+    }
+  }
+  $('graph').innerHTML=svg+'<g id="cursor"></g>';
+  $('tip').hidden=true;
+}
+let selected;
+function inspect(t){
+  selected=Math.max(start,Math.min(end,t));
+  const px=x(selected),s=samples[selected],gap=missing(selected);
+  $('cursor').innerHTML='<path d="M'+px+' 25V'+y(0)+'" stroke="var(--dim)" stroke-dasharray="3 3"/>'+(gap?'':['rx','tx'].map(k=>'<circle cx="'+px+'" cy="'+y(s[k])+'" r="4" fill="var(--'+k+')" stroke="var(--paper)" stroke-width="2"/>').join(''));
+  const tip=$('tip'),unit=' '+$('unit').value;
+  tip.textContent=[clock(selected),...(gap?['该秒采集缺失']:['↓ '+rate(s.rx)+unit,'↑ '+rate(s.tx)+unit])].join(String.fromCharCode(10));
+  tip.hidden=false;
+  tip.style.left=(px+tip.offsetWidth+14>$('chart').clientWidth?px-tip.offsetWidth-12:px+12)+'px';
+}
+function hide(){ $('tip').hidden=true;$('cursor').innerHTML='';selected=undefined; }
+$('chart').onpointermove=e=>inspect(Math.round(start+(e.clientX-$('chart').getBoundingClientRect().left-margin)/width*(end-start)));
+$('chart').onpointerleave=hide;
+$('chart').onfocus=()=>inspect(end);
+$('chart').onblur=hide;
+$('chart').onkeydown=e=>{
+  if(e.key==='Escape')hide();
+  if(['ArrowLeft','ArrowRight'].includes(e.key)){
+    e.preventDefault();inspect((selected??end)+(e.key==='ArrowLeft'?-1:1));
+  }
+};
+for(const id of ['scene','range']){
+  for(const b of $(id).children){
+    if(!b.hasAttribute('aria-pressed'))b.setAttribute('aria-pressed','false');
+    b.onclick=()=>{
+      for(const sibling of $(id).children)sibling.setAttribute('aria-pressed',String(sibling===b));
+      if(id==='scene')scene=b.value;else minutes=Number(b.value);
+      dashboard();
+    };
+  }
+}
+$('unit').onchange=dashboard;
+$('scope').onchange=dashboard;
+dashboard();
+new ResizeObserver(draw).observe($('chart'));
+</script>
+</html>

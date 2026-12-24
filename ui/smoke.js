@@ -1,0 +1,62 @@
+// Hidden WebView2 with the isolated --smoke collector. No management commands.
+(async()=>{
+  const check=(ok,label)=>{if(!ok)throw new Error(label);};
+  const click=selector=>document.querySelector(selector).click();
+  const until=async(test,name)=>{
+    const deadline=performance.now()+6500;
+    while(!test()){
+      if(performance.now()>deadline)throw new Error('timeout: '+name);
+      await new Promise(resolve=>setTimeout(resolve,80));
+    }
+  };
+  const fits=()=>check(document.documentElement.scrollWidth<=innerWidth,view+' horizontal clipping');
+  try{
+    await until(()=>data&&samples.length>=3&&data.saved>0,'sampler and initial SQLite commit');
+    check(!data.storage_error,'SQLite writer');
+    check(samples.every((p,i)=>i===0||p.seq>samples[i-1].seq),'sample deduplication');
+    if(window.expectReopen){
+      check(data.away&&data.away.to-data.away.from>=5000,'away duration');
+      check(samples.some(p=>p.at===data.away.from)&&samples.some(p=>p.at===data.away.to),'ring boundaries');
+      check(samples.filter(p=>p.at>data.away.from&&p.at<=data.away.to).length>=5,'background samples');
+      check(data.saved>data.away.from,'commit during absence');
+    }
+    check($('livePlot').querySelector('canvas').width>320,'chart layout');
+    click('[data-span="300"]');check(range===300,'time selector');
+    click('#pause');check(frozen,'freeze');
+    click('#pause');check(!frozen,'resume');
+    if(data.links.length){
+      $('adapter').selectedIndex=1;$('adapter').onchange();
+      check($('adapter').value===data.links[0].id,'interface filter');
+    }
+    fits();
+    click('[data-view="apps"]');
+    fits();
+    if(data.apps.some(app=>app.count>0))await until(()=>data.connections.length||data.tcp_error||data.apps.every(a=>!a.count),'local TCP detail');
+    const tcpCount=data.connections.length;
+    if(data.apps.length){
+      click('#results [data-app]');check($('detail').open,'app details');
+      click('#openSockets');check(mode==='sockets','filter by app');
+    }else click('[data-mode="sockets"]');
+    $('search').value='no-match-sentinel-55331';$('search').oninput();
+    check(!$('results').querySelector('.action'),'search');
+    click('[data-view="usage"]');
+    await until(()=>report?.buckets?.length&&displayedQuery.from===displayedQuery.to,'today report');
+    check($('pastPlot').clientWidth>320&&report.total.rx>=0,'history');
+    fits();
+    click('[data-days="30"]');
+    await until(()=>displayedQuery&&displayedQuery.from!==displayedQuery.to&&report.granularity==='day','30 day report');
+    check(historyIntervals(report,displayedQuery).length===30,'calendar intervals');
+    click('[data-view="guard"]');
+    await until(()=>!pending.has('events')&&$('events').children.length,'event query');
+    check(!$('guard').hidden,'protection');
+    fits();
+    click('#settings');
+    check(!$('prefs').hidden&&$('health').children.length&&$('keep-hours').valueAsNumber===data.retention.hours,'diagnostics');
+    fits();
+    click('[data-view="live"]');
+    post('check:ok '+JSON.stringify({links:data.links.length,physical:data.links.filter(l=>l.physical).length,
+      traffic:total(data.session)>0,etw:!data.app_error,apps:data.apps.length,activeTcp:tcpCount,awayMs:data.away?data.away.to-data.away.from:0,
+      profiles:data.profiles.length,firewall:data.profile_error,ruleRead:data.rule_error,tcp:data.tcp_error,
+      samples:samples.length,saved:data.saved,viewport:[innerWidth,innerHeight],height:document.documentElement.scrollHeight}));
+  }catch(e){window.ipc.postMessage('check:error '+String(e)+' '+e.stack);}
+})();

@@ -1,0 +1,27 @@
+[package]
+name = "flowlens"
+version = "0.1.0"
+edition = "2024"
+description = "Windows network traffic monitor and firewall activity dashboard"
+
+[dependencies]
+anyhow = "1.0"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+rusqlite = { version = "0.40.2", features = ["bundled", "backup", "hooks"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tao = { version = "0.37.1", default-features = false, features = ["rwh_06"] }
+wry = { version = "0.57.0", default-features = false, features = ["os-webview"] }
+windows = { version = "0.62.2", features = [
+  "Win32_Foundation", "Win32_NetworkManagement_WindowsFirewall",
+  "Win32_Storage_FileSystem", "Win32_System_WindowsProgramming", "Win32_System_Ole", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry", "Win32_System_Com", "Win32_System_SystemInformation"
+] }
+windows-sys = { version = "0.61.2", features = [
+  "Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis",
+  "Win32_Networking_WinSock", "Win32_System_Threading", "Win32_System_Diagnostics_Etw",
+  "Win32_System_Time", "Win32_UI_WindowsAndMessaging", "Win32_Security",
+  "Win32_System_Services", "Win32_System_Pipes", "Win32_System_IO",
+  "Win32_Storage_FileSystem", "Win32_Security_Authorization", "Win32_UI_Shell",
+  "Win32_System_Com", "Win32_System_Registry", "Win32_System_SystemServices",
+  "Win32_System_Memory", "Win32_System_WindowsProgramming", "Win32_System_Diagnostics_ToolHelp"
+] }
