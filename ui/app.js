@@ -88,7 +88,7 @@ function go(next){
     loadEvents();
   }
   if(view==='usage')loadUsage();
-  if(view==='live')loadRank();
+  if(view==='live'){loadRank();loadHome();}
   window.scrollTo(0,0);
   render();
 }
@@ -132,6 +132,7 @@ function ordered(apps,sort){
   return [...apps].sort((a,b)=>weight(b)-weight(a)||(sort==='name'?0:b.count-a.count)||a.name.localeCompare(b.name));
 }
 function live(){
+  if(homeDays){renderHome();draw();return;}
   const frame=frozen?.frame||data;
   const menu=$('adapter'),old=menu.value;
   const physical=frame.links.some(l=>l.physical);
@@ -162,7 +163,7 @@ function live(){
   $('awayUsage').title=(away?stamp(away.from)+' 至 '+stamp(away.to):stamp(data.started))+
     '　下载 '+format(amount.rx)+'　上传 '+format(amount.tx);
   $('rankBy').querySelector('[value=away]').hidden=!away;
-  if(!away)$('rankBy').value='current';
+  if(!away&&$('rankBy').value==='away')$('rankBy').value='current';
   $('rankBy').querySelector('[value=chart]').textContent='近 '+range/60+' 分钟';
   if($('rankBy').value==='chart'){
     displayRank();
@@ -310,6 +311,7 @@ window.receive=frame=>{
   // frozen samples before incorporating the server's new retained snapshot.
   if(!newInstance&&frame.revision!==data.revision)window.resetHistory();
   if(newInstance){
+    pending.delete('home'); home=null;
     samples=[];
     frozen=null;
     if($('detail').open)$('detail').close();
@@ -343,7 +345,7 @@ window.receive=frame=>{
   if(pendingApp&&$('detail').open)showSnapshot(pendingApp);
   if(view==='usage'&&(reconnect||changed))loadUsage(true);
   if(view==='guard'&&(reconnect||changed))loadEvents(true);
-  if(view==='live'&&changed)loadRank();
+  if(view==='live'&&(reconnect||changed)){loadRank();loadHome(true);}
   render();
 };
 setInterval(()=>{
@@ -351,7 +353,7 @@ setInterval(()=>{
 },2000);
 
 $('pause').onclick=()=>setFrozen(!frozen);
-$('adapter').onchange=()=>{if(data)live();};
+$('adapter').onchange=()=>{if(data){if(homeDays){home=null;loadHome();}live();}};
 $('rankBy').onchange=()=>{if(data){loadRank();live();}};
 $('firewall').onclick=()=>post('firewall');
 $('monitor').onclick=()=>post('monitor');

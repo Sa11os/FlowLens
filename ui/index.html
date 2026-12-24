@@ -47,11 +47,23 @@
           <button class="outline square" title="冻结图表，后台继续采集" id="pause" aria-pressed="false" aria-label="冻结图表"><i data-i="pause"></i></button>
         </div>
       </div>
-      <div class="metrics">
+      <div class="controls home-period">
+        <div class="segments" id="homePeriod" role="group" aria-label="首页历史范围">
+          <button data-home="0" aria-pressed="true">实时</button><button data-home="1">今天</button><button data-home="7">7 天</button><button data-home="30">30 天</button><button data-home="90">90 天</button><button data-home="365">1 年</button>
+        </div>
+        <button class="link" id="homeDetails" hidden>查看详细用量<i data-i="right"></i></button><span id="homeInfo" class="muted" role="status"></span>
+      </div>
+      <div class="metrics" id="liveMetrics">
         <div class="metric download"><span><i data-i="down"></i>下载速度</span><strong id="down">—</strong></div>
         <div class="metric upload"><span><i data-i="up"></i>上传速度</span><strong id="up">—</strong></div>
         <div class="metric"><span>今日累计 · 整机</span><strong id="daily">—</strong></div>
         <div class="metric"><span id="awayLabel">服务启动以来</span><strong id="awayUsage">—</strong></div>
+      </div>
+      <div class="metrics" id="homeMetrics" hidden>
+        <div class="metric download"><span><i data-i="down"></i>期间下载</span><strong id="homeRx">—</strong></div>
+        <div class="metric upload"><span><i data-i="up"></i>期间上传</span><strong id="homeTx">—</strong></div>
+        <div class="metric"><span>期间合计</span><strong id="homeTotal">—</strong></div>
+        <div class="metric"><span>采集时长</span><strong id="homeCovered">—</strong></div>
       </div>
       <div class="plot" id="livePlot" tabindex="0" role="group" aria-label="实时速率图，使用左右方向键逐点查看">
         <canvas aria-label="实时上下行速度趋势"></canvas><div class="tip" role="status" hidden></div>

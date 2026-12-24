@@ -45,8 +45,9 @@ function historyIntervals(result,q){
 }
 function draw(){
   if(!data||!['live','usage'].includes(view))return;
-  const realtime=view==='live';
-  const host=$(realtime?'livePlot':'pastPlot');
+  const onHome=view==='live',realtime=onHome&&!homeDays;
+  const activeReport=onHome?home?.result:report,activeQuery=onHome?home?.query:displayedQuery;
+  const host=$(onHome?'livePlot':'pastPlot');
   const canvas=host.querySelector('canvas'),tip=host.querySelector('.tip');
   const w=host.clientWidth,h=host.clientHeight,dpr=window.devicePixelRatio||1;
   if(!w||!h)return;
@@ -86,7 +87,7 @@ function draw(){
     }
     for(let i=0;i<=6;i++)ticks.push([left+width*i/6,clock(start+(end-start)*i/6,range<900)]);
   }else{
-    const bins=historyIntervals(report,displayedQuery);
+    const bins=historyIntervals(activeReport,activeQuery);
     step=width/Math.max(1,bins.length);
     const spacing=bins[0]?.tick.length>6?100:54;
     for(const [i,b] of bins.entries()){
@@ -171,7 +172,7 @@ function draw(){
   }
   if(!values.length||(realtime&&values.at(-1).x-values[0].x<width*.15)){
     ctx.fillStyle=dim;ctx.textAlign='center';
-    const text=realtime?values.length?'已采集 '+values.length+' 个样本':'等待有效样本':report?'该时段暂无采样记录':'正在读取用量';
+    const text=realtime?values.length?'已采集 '+values.length+' 个样本':'等待有效样本':activeReport?'该时段暂无采样记录':'正在读取用量';
     ctx.fillText(text,left+width*.46,top+height*.38);
   }
   tip.hidden=true;
@@ -183,7 +184,7 @@ function draw(){
   ctx.beginPath();ctx.moveTo(pos,top);ctx.lineTo(pos,bottom);ctx.stroke();
   tip.hidden=false;
   const label=gap?clock(start+(pos-left)/width*(end-start)):near.name;
-  const coverage=!realtime&&!report?.legacy?`<div>已采集　${duration(near.covered_ms)}</div>`:'';
+  const coverage=!realtime&&!activeReport?.legacy?`<div>已采集　${duration(near.covered_ms)}</div>`:'';
   tip.innerHTML=`<time>${esc(label)}</time>`+(gap||!near.present?'<div>暂无记录</div>':
     `<div><b class="dot blue"></b>下载<span>${format(near.rx,realtime)}</span></div>
      <div><b class="dot orange"></b>上传<span>${format(near.tx,realtime)}</span></div>${coverage}`);

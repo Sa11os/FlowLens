@@ -29,6 +29,14 @@
       check($('adapter').value===data.links[0].id,'interface filter');
     }
     fits();
+    $('adapter').value='';$('adapter').onchange();
+    click('[data-home="365"]');
+    await until(()=>home?.result&&home.query.from!==home.query.to,'home year report');
+    check(historyIntervals(home.result,home.query).length===365,'year range intervals');
+    check(!$('homeMetrics').hidden&&$('liveMetrics').hidden&&$('homeRx').textContent!=='—','historic metric separation');
+    click('[data-home="7"]');
+    await until(()=>home?.result&&historyIntervals(home.result,home.query).length===7,'home week report');
+    click('[data-home="0"]');check(!homeDays&&!$('liveMetrics').hidden,'return to real-time');
     click('[data-view="apps"]');
     fits();
     if(data.apps.some(app=>app.count>0))await until(()=>data.connections.length||data.tcp_error||data.apps.every(a=>!a.count),'local TCP detail');

@@ -203,3 +203,7 @@ dialog::backdrop{background:#13244752}
   button[aria-pressed=true],nav button[aria-current]{outline:2px solid Highlight;outline-offset:-3px}
   .mark{border:1px solid CanvasText}
 }
+
+.home-period{margin-top:12px;padding-top:10px;border-top:1px solid var(--rule);justify-content:space-between}
+.home-period #homeInfo{flex:1;text-align:right;min-width:120px}
+.home-period .segments button{padding-inline:clamp(7px,1.2vw,16px)}
