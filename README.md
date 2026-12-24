@@ -44,12 +44,15 @@ Windows 10 / 11 x64 本地流量监控工具。Rust 负责采集和入库，桌�
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked -- --include-ignored
+.\packaging\Test-Setup.ps1
 .\start.bat --smoke
 .\start.bat --probe
 .\start.bat --cycle
 .\start.bat --soak
 ~~~
 
+- --include-ignored 会额外读取本机防火墙状态，在已安装服务时还会用正式客户端协议只读检查 8 秒断连期间的采集及落盘。请以有查看权限的普通用户运行。
+- Test-Setup.ps1 检查启动脚本编码、权限条目及临时文件的权限回读。请在普通用户 PowerShell 下运行。
 - --smoke 用隐藏 WebView2 检查五个页面，--probe 验证采集、断连、查询、CSV、备份和停止。
 - --cycle 让两个独立桌面客户端先后启动、完全退出，验证关窗期间统计和曲线回填。--soak 断开所有客户端 600 秒后检查后台落盘及采样序号。
 - 发布前另在可重启的 Windows 环境验证实际安装、登录前采集、ETW 归因、停复服务、注销、升级与卸载、真实出站规则和 72 小时资源趋势。

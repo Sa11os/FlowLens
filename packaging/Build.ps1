@@ -15,7 +15,7 @@ try {
     [void][IO.Directory]::CreateDirectory($out)
     if ((Get-Item -LiteralPath $out -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Use a real package directory.' }
     $files = @($exe)
-    foreach ($name in @('Install.bat','Uninstall.bat','Common.ps1','Install.ps1','Uninstall.ps1','Usage.md')) {
+    foreach ($name in @('Install.bat','Uninstall.bat','Prompt.ps1','Common.ps1','Install.ps1','Uninstall.ps1','Usage.md')) {
         $files += (Join-Path $PSScriptRoot $name)
     }
     $members = @()

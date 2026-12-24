@@ -511,6 +511,70 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Read-only installation check. Use the desktop transport and its normal
+    /// identity checks. Keep names, addresses and live traffic out of the log.
+    #[test]
+    #[ignore = "requires a running FlowLens service and an authorized desktop user"]
+    fn installed_service_collects_while_disconnected() -> Result<()> {
+        if host::status() == "missing" {
+            println!("Service absent, skipping live installation check.");
+            return Ok(());
+        }
+        ensure!(host::status() == "running", "请先启动 FlowLens 服务");
+        let endpoint = Endpoint::Service;
+        let first = endpoint.request(Call::Snapshot {
+            instance: String::new(),
+            after: 0,
+        })?;
+        let instance = first["instance"].as_str().context("缺少服务实例标识")?;
+        let seq = first["seq"].as_u64().context("缺少采样序号")?;
+        let at = first["at"].as_i64().context("缺少采样时间")?;
+        thread::sleep(Duration::from_secs(8));
+        let latest = endpoint.request(Call::Snapshot {
+            instance: instance.to_owned(),
+            after: seq,
+        })?;
+        ensure!(latest["instance"] == instance, "采集实例已更换");
+        let points = latest["samples"].as_array().context("缺少采样数据")?;
+        ensure!(
+            points.len() >= 6 && points[0]["seq"] == seq + 1,
+            "后台采样中断"
+        );
+        ensure!(
+            latest["storage_error"].is_null() && latest["saved"].as_i64().unwrap_or_default() > at,
+            "历史写入异常 · {}",
+            latest["storage_error"]
+        );
+        let report = endpoint.request(Call::Query {
+            query: Query::default(),
+        })?;
+        let events = endpoint.request(Call::Query {
+            query: Query {
+                kind: "events".into(),
+                ..Query::default()
+            },
+        })?;
+        let count = |rows: &Value| rows.as_array().map_or(0, Vec::len);
+        ensure!(count(&report["buckets"]) > 0, "历史查询为空");
+        println!(
+            "samples={} seq={} saved={} storage_bytes={} history_buckets={} apps={} events={} covered_ms={} app_ms={} etw_error={} lost={} network_error={}",
+            points.len(),
+            latest["seq"],
+            latest["saved"],
+            latest["db_bytes"],
+            count(&report["buckets"]),
+            count(&report["apps"]),
+            count(&events["events"]),
+            report["covered_ms"],
+            report["app_ms"],
+            latest["app_error"],
+            latest["lost"],
+            latest["network_error"]
+        );
+        Ok(())
+    }
+
     #[test]
     fn closed_window_uses_session_deltas_including_exited_processes() {
         let old = Bookmark {

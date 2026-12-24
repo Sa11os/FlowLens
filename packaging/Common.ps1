@@ -27,6 +27,27 @@ function Assert-FlowLensSid([string]$Sid) {
     }
 }
 
+function Get-FlowLensSetupFailure([int]$ProcessId, [datetime]$Since, [string]$Script) {
+    # ShellExecute with RunAs has no redirected stderr. Windows PowerShell
+    # records unhandled errors as event 4100. Only read this invocation.
+    $filter = "*[System[EventID=4100 and Execution[@ProcessID=$ProcessId]]]"
+    for ($attempt = 0; $attempt -lt 4; $attempt++) {
+        try {
+            $events = Get-WinEvent -LogName 'Microsoft-Windows-PowerShell/Operational' -FilterXPath $filter -MaxEvents 5 -ErrorAction Stop
+            foreach ($event in $events) {
+                if ($event.TimeCreated -lt $Since -or $event.Properties.Count -lt 3) { continue }
+                $context = [string]$event.Properties[0].Value
+                if ($context.IndexOf($Script, [StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+                $message = ([string]$event.Properties[2].Value).Trim()
+                if ($message) { return (($message -split '\r?\n')[0] -replace '^[^=]*=\s*','') }
+            }
+        } catch {
+            # The Operational log can be disabled or unavailable to this user.
+        }
+        Start-Sleep -Milliseconds 120
+    }
+}
+
 function Invoke-FlowLensElevation([string]$Script, [string[]]$Options) {
     if (-not [Environment]::Is64BitProcess) { throw 'Run from 64-bit Windows PowerShell.' }
     Assert-FlowLensLocalPath $Script
@@ -35,9 +56,14 @@ function Invoke-FlowLensElevation([string]$Script, [string[]]$Options) {
     $ps = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
     $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f $Script)) + $Options
     # Keep UAC interactive. Supply only previously validated account SIDs as options.
+    $since = Get-Date
     $child = Start-Process -FilePath $ps -ArgumentList $arguments -Verb RunAs -WindowStyle Hidden -PassThru -Wait
     if ($child.ExitCode -ne 0) {
-        throw 'FlowLens setup failed. Close the desktop client and run this script in an elevated window for details. Specify -ViewerSid when using a separate administrator account.'
+        $detail = Get-FlowLensSetupFailure $child.Id $since $Script
+        if (-not $detail) {
+            $detail = "Run $([IO.Path]::GetFileName($Script)) in an elevated PowerShell window for details. Use -ViewerSid when installing for a different account."
+        }
+        throw "FlowLens setup failed (exit $($child.ExitCode), PID $($child.Id)). $detail"
     }
     if ([IO.Path]::GetFileName($Script) -eq 'Install.ps1') {
         Write-Host 'FlowLens service installed. Open FlowLens from the desktop shortcut.'
@@ -67,6 +93,23 @@ function Initialize-FlowLensPaths {
     $script:ViewerFile = Join-Path $DataDir 'viewer.sid'
 }
 
+function Test-FlowLensProtectedAcl(
+    [Security.AccessControl.FileSystemSecurity]$Actual,
+    [Security.AccessControl.FileSystemSecurity]$Expected
+) {
+    # Windows can return D:PAI after writing D:P. AI is a descriptor flag,
+    # separate from the protection bit and from each ACE's inheritance flags.
+    # Compare every binary entry in order, including its type, SID and mask.
+    if (-not $Actual.AreAccessRulesProtected -or -not $Expected.AreAccessRulesProtected) { return $false }
+    $left = [Security.AccessControl.RawSecurityDescriptor]::new($Actual.GetSecurityDescriptorBinaryForm(), 0).DiscretionaryAcl
+    $right = [Security.AccessControl.RawSecurityDescriptor]::new($Expected.GetSecurityDescriptorBinaryForm(), 0).DiscretionaryAcl
+    if ($null -eq $left -or $null -eq $right -or $left.Count -ne $right.Count) { return $false }
+    for ($index = 0; $index -lt $right.Count; $index++) {
+        if (-not $left[$index].Equals($right[$index])) { return $false }
+    }
+    return $true
+}
+
 function Assert-FlowLensDirectory([string]$Path, [switch]$Create) {
     if ($Path -notin @($ProgramDir, $DataDir)) { throw 'Unexpected installation directory.' }
     $sddl = 'O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
@@ -84,9 +127,8 @@ function Assert-FlowLensDirectory([string]$Path, [switch]$Create) {
     }
     Assert-FlowLensLocalPath $Path
     $acl = Get-Acl -LiteralPath $Path
-    $section = [Security.AccessControl.AccessControlSections]::Access
     if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -notin @('S-1-5-18','S-1-5-32-544') -or
-        $acl.GetSecurityDescriptorSddlForm($section) -ne $expected.GetSecurityDescriptorSddlForm($section)) {
+        -not (Test-FlowLensProtectedAcl $acl $expected)) {
         throw "Owner or permissions differ from the protected installation layout: $Path"
     }
     foreach ($item in Get-ChildItem -LiteralPath $Path -Force) {
@@ -107,13 +149,15 @@ function Test-FlowLensService {
 
 function Set-FlowLensBinaryAcl([string]$Path) {
     $acl = [Security.AccessControl.FileSecurity]::new()
-    $acl.SetSecurityDescriptorSddlForm('O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;BU)')
+    $sections = [Security.AccessControl.AccessControlSections]::Owner -bor [Security.AccessControl.AccessControlSections]::Access
+    $acl.SetSecurityDescriptorSddlForm('O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;BU)', $sections)
     Set-Acl -LiteralPath $Path -AclObject $acl
     $actual = Get-Acl -LiteralPath $Path
-    $section = [Security.AccessControl.AccessControlSections]::Access
-    if ($actual.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne 'S-1-5-32-544' -or
-        $actual.GetSecurityDescriptorSddlForm($section) -ne $acl.GetSecurityDescriptorSddlForm($section)) {
-        throw "Failed to secure the installed program: $Path"
+    if ($actual.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne 'S-1-5-32-544') {
+        throw "Program owner verification failed (expected Administrators): $Path"
+    }
+    if (-not (Test-FlowLensProtectedAcl $actual $acl)) {
+        throw "Program access rules or inheritance protection failed verification: $Path"
     }
 }
 

@@ -1,6 +1,6 @@
 # FlowLens 桌面版架构与需求
 
-**Windows x64 首版已打包，待实机安装验收。**　适用于单台 Windows 10 / 11 电脑。使用方法见 [README](../README.md) 和 [安装说明](../packaging/Usage.md)。下文保留产品目标，最后一节区分当前验证结果与发行验收条件。
+**Windows x64 首版已通过本机安装和后台采集验证。**　适用于单台 Windows 10 / 11 电脑。使用方法见 [README](../README.md) 和 [安装说明](../packaging/Usage.md)。下文保留产品目标，最后一节区分当前验证结果与发行验收条件。
 
 安装包注册自动启动的 Windows 服务。日常打开的是普通权限桌面程序。使用 Rust、Tao、Wry、WebView2 和内嵌 SQLite。数据库随程序交付。 [查看早期交互稿](overview.html)　[当前界面源码](../ui/)
 
@@ -52,7 +52,7 @@
 ### 权限与隐私
 
 1. 主库及诊断放在 %ProgramData%\FlowLens 下的受限目录，由专用服务身份和管理员维护。默认只有安装时指定的查看者与管理员可查整机统计，其他本机账户须明确授权。登录前、其他会话产生的用量属于整机。实时 PID、路径和地址按调用者可见范围过滤。
-2. [安装脚本](../packaging/Install.ps1) 将服务配置为 LocalSystem，并将所需特权限定为 SeChangeNotifyPrivilege 和 SeSystemProfilePrivilege。桌面独立运行。系统服务身份下的权限、计量覆盖和退出排空待实机验收。相关接口见 [SystemTraceProvider](https://learn.microsoft.com/en-us/windows/win32/etw/configuring-and-starting-a-systemtraceprovider-session)、[StartTraceW](https://learn.microsoft.com/en-us/windows/win32/api/evntrace/nf-evntrace-starttracew)、[ProcessTrace](https://learn.microsoft.com/en-us/windows/win32/api/evntrace/nf-evntrace-processtrace) 及[管道客户端身份核验](https://learn.microsoft.com/en-us/windows/win32/api/namedpipeapi/nf-namedpipeapi-impersonatenamedpipeclient)。
+2. [安装脚本](../packaging/Install.ps1) 将服务配置为 LocalSystem，并将所需特权限定为 SeChangeNotifyPrivilege 和 SeSystemProfilePrivilege。桌面独立运行。相关接口见 [SystemTraceProvider](https://learn.microsoft.com/en-us/windows/win32/etw/configuring-and-starting-a-systemtraceprovider-session)、[StartTraceW](https://learn.microsoft.com/en-us/windows/win32/api/evntrace/nf-evntrace-starttracew)、[ProcessTrace](https://learn.microsoft.com/en-us/windows/win32/api/evntrace/nf-evntrace-processtrace) 及[管道客户端身份核验](https://learn.microsoft.com/en-us/windows/win32/api/namedpipeapi/nf-namedpipeapi-impersonatenamedpipeclient)。
 3. 本机管道使用[明确的访问控制表](https://learn.microsoft.com/en-us/windows/win32/ipc/named-pipe-security-and-access-rights)和 [PIPE_REJECT_REMOTE_CLIENTS](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-createnamedpipea)。双方核实对端身份，服务端逐项授权。协议限制消息大小、查询范围、分页和并发。WebView 只调用固定业务操作，查询参数类型化，服务只执行预定义语句。对外监听端口数为零。
 4. 防火墙操作保留原生确认。新增阻止时，[提权助手](../src/admin.rs) 再次核实实时进程与绝对路径，保护系统目录、链接和所有 FlowLens 组件。解除时核实规则保存的路径与 [规则归属](../src/rules.rs)，覆盖应用已退出或卸载的场景。助手只接受列举的管理动作。FlowLens 历史中的规则事件只记录时间、操作和程序文件名，Windows 防火墙单独保存规则所需的完整路径。
 
@@ -132,11 +132,14 @@ SQL 是查询语言，当前项目用的是内嵌 SQLite。[psql](https://www.po
 
 | 场景 | 结果 |
 | --- | --- |
-| Rust 代码与测试 | 格式检查、Clippy 和包含只读防火墙检查的 41 项测试通过。 |
+| Rust 代码与测试 | 格式检查、Clippy 和包含已安装服务只读检查的 42 项测试通过。 |
 | 十分钟后台采集 | 开发构建使用独立进程和测试库，真实网卡采样，客户端断开 600 秒。重连时序号为 595。停止排空后，覆盖时长 600,050 毫秒，下载 94,096,437 字节，上传 32,462,029 字节。分钟、小时、日三层各自汇总一致，SQLite quick_check 返回 ok。 |
 | 安装包内的程序 | --probe 验证独立采集、断连期间写入、增量回填、查询、CSV 和备份。--cycle 先后启动两个隐藏 WebView2 客户端，期间第一个客户端完全退出，第二个验证关窗记录、曲线和五个页面。两项退出码均为 0。 |
-| 安装包 | 发布构建完成，ZIP 内 7 个文件逐一比对 SHA-256。 |
+| 安装包 | 发布构建完成，ZIP 内 8 个文件逐一比对 SHA-256。安装和卸载共用带 BOM 的 UTF-8 中文提示脚本，批处理只含 ASCII。 |
+| 本机服务 | 经 Windows PowerShell 5.1 安装，核对了自动启动设置、LocalSystem 身份、快捷方式、三个程序的权限及哈希。普通账户通过正式本机管道断开 8 秒后收到 8 个新采样，数据库写入时间推进。查询返回应用统计及事件，网卡与 ETW 覆盖时间一致，检查时丢失事件数为 0。 |
 
-隔离自检使用临时目录和独立管道，跳过生产 ETW 会话、服务注册和防火墙写入。P1 和 P4 的登录前采集、注销、ETW 应用归因、跨账户访问、实际升级回滚、卸载和 72 小时运行仍待实机验证。P3 的端到端查询耗时也需在目标硬件上单独测量。
+隔离自检使用临时目录和独立管道，跳过生产 ETW 会话、服务注册和防火墙写入。另有实机服务检查，读取已安装服务的快照和历史。重启后登录前采集、注销、逐应用字节对账、跨账户访问、实际升级回滚、卸载和 72 小时运行仍待实机验证。P3 的端到端查询耗时也需在目标硬件上单独测量。
+
+安装时逐项验证所有者、DACL 保护标志和每条访问控制项。Windows 在写回后可能给 D:P 追加 AI 标志，回归测试覆盖该情况、保护缺失、权限放宽、主体变更和继承项变更。标志定义见 [Windows 安全描述符格式](https://learn.microsoft.com/en-us/windows/win32/secauthz/security-descriptor-string-format)。
 
 **验证方法**　可重复测试向核心注入已知时序的网卡计数、ETW 增量和故障，逐桶核对字节与覆盖时间。真机测试在仅一块目标网卡的环境中关窗传输文件，取同一时间段的系统网卡计数差作对照，另核对应用归因、告警和缺口。开发自检继续用隔离数据和模拟服务，日常开发启动脚本与机器级安装动作分开。
