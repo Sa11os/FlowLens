@@ -209,5 +209,8 @@ dialog::backdrop{background:#13244752}
 .home-period .segments button{padding-inline:clamp(7px,1.2vw,16px)}
 
 .app-icon{width:25px;height:25px;object-fit:contain;flex:none}
+.host-mark{background:#1d7799;font-size:11px;letter-spacing:-.3px}
+.host-meta{display:flex;flex-direction:column;min-width:0;line-height:1.25}
+.host-apps{font-size:11px;color:var(--dim);white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 
 .home-period .segments{flex-wrap:wrap}

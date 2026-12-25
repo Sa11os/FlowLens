@@ -379,3 +379,45 @@ fn year_view_uses_daily_totals_without_filling_missing_days() -> Result<()> {
     assert!(adapter["apps"].as_array().unwrap().is_empty());
     Ok(())
 }
+
+#[test]
+fn host_ip_traffic_persists_queries_filters_and_rejects_invalid() -> Result<()> {
+    let dir = Scratch::new()?;
+    let path = dir.file();
+    let at = Local
+        .with_ymd_and_hms(2025, 6, 15, 10, 30, 0)
+        .earliest()
+        .unwrap();
+    let sample = Sample {
+        at: at.timestamp_millis(),
+        offset_seconds: at.offset().local_minus_utc(),
+        instance: "hosts".into(),
+        seq: 1,
+        usage: Bytes { rx: 5000, tx: 2000 },
+        apps: vec![("chrome.exe".into(), Bytes { rx: 5000, tx: 2000 })],
+        hosts: vec![
+            ("93.184.216.34".into(), Bytes { rx: 4000, tx: 500 }),
+            ("::ffff:198.51.100.8".into(), Bytes { rx: 1000, tx: 1500 }),
+            ("127.0.0.1".into(), Bytes { rx: 999, tx: 999 }),
+            ("not-an-ip".into(), Bytes { rx: 999, tx: 999 }),
+            ("0.0.0.0".into(), Bytes { rx: 999, tx: 999 }),
+        ],
+        covered_ms: 1000,
+        app_ms: 1000,
+        ..Sample::default()
+    };
+    History::open(&path)?.write(&[sample], &Retention::default())?;
+    let mut q = span("2025-06-15", "2025-06-15");
+    q.kind = "hosts".into();
+    let result = query(&path, &q)?;
+    let hosts = result["hosts"].as_array().unwrap();
+    assert_eq!(hosts.len(), 2);
+    assert_eq!(hosts[0], json!({"name":"93.184.216.34","rx":4000,"tx":500}));
+    assert_eq!(hosts[1], json!({"name":"198.51.100.8","rx":1000,"tx":1500}));
+    assert!(result["apps"].as_array().unwrap().is_empty());
+    q.filter = "198.51".into();
+    let filtered = query(&path, &q)?;
+    assert_eq!(filtered["hosts"].as_array().unwrap().len(), 1);
+    assert_eq!(filtered["hosts"][0]["name"], "198.51.100.8");
+    Ok(())
+}

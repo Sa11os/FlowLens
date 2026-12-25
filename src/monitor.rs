@@ -5,7 +5,9 @@ use crate::{
     history::{self, Query, Retention, Sample},
     host, network, pipe,
     protection::{self, Profile},
-    traffic::{Alert, Application, Applications, Bytes, Link, Meter, Watch, external_socket},
+    traffic::{
+        Alert, Application, Applications, Bytes, Host, Hosts, Link, Meter, Watch, external_socket,
+    },
     writer::{self, DATABASE, Writer},
 };
 use anyhow::{Context, Result, ensure};
@@ -97,6 +99,7 @@ struct Frame {
     rate: Bytes,
     links: Vec<Link>,
     apps: Vec<Application>,
+    hosts: Vec<Host>,
     alerts: VecDeque<Alert>,
     totals: HashMap<String, Bytes>,
     lost: u64,
@@ -359,7 +362,7 @@ impl Etw {
         test: bool,
         stopping: bool,
         service_dir: Option<&Path>,
-    ) -> Vec<(u32, u64, u64)> {
+    ) -> Vec<(u32, std::net::IpAddr, u64, u64)> {
         if test {
             self.error = Some("隔离自检，应用事件采集已关闭".into());
             return vec![];
@@ -401,6 +404,7 @@ struct Sampler {
     watch: Watch,
     meter: Meter,
     programs: Applications,
+    hosts: Hosts,
     etw: Etw,
     today: Bytes,
     day: chrono::NaiveDate,
@@ -444,6 +448,7 @@ impl Sampler {
             watch,
             meter: Meter::default(),
             programs: Applications::default(),
+            hosts: Hosts::default(),
             etw: Etw::default(),
             today,
             day: now.date_naive(),
@@ -584,11 +589,14 @@ impl Sampler {
         let tcp_error = sockets.as_ref().err().cloned();
         let mut connections = sockets.unwrap_or_default();
         connections.retain(external_socket);
-        let apps = self.programs.sample(
-            &connections,
-            if interrupted { vec![] } else { counts },
-            elapsed,
-        );
+        let effective_counts = if interrupted { &[][..] } else { &counts[..] };
+        let mut pid_names = HashMap::new();
+        let apps = self
+            .programs
+            .sample(&connections, effective_counts, elapsed, &mut pid_names);
+        let (hosts, host_deltas) =
+            self.hosts
+                .sample(at, &connections, effective_counts, elapsed, &mut pid_names);
         if tcp_error.is_none() {
             self.watch.observe(at, &apps);
         }
@@ -607,6 +615,7 @@ impl Sampler {
                 .filter(|a| a.delta != Bytes::default())
                 .map(|a| (a.name.clone(), a.delta))
                 .collect(),
+            hosts: host_deltas,
             adapters: links.iter().map(|l| (l.id.clone(), l.delta)).collect(),
             alerts: self.watch.drain(),
             covered_ms: if gap { 0 } else { elapsed_ms },
@@ -642,6 +651,7 @@ impl Sampler {
             rate,
             links,
             apps,
+            hosts,
             alerts: self.watch.alerts.clone(),
             totals: self.programs.totals().clone(),
             lost: self.etw.lost,

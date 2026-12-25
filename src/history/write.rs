@@ -125,16 +125,38 @@ fn write_events(db: &Connection, sample: &Sample, sample_day: i64) -> Result<boo
 }
 
 fn dimensions(db: &Connection, sample: &Sample) -> Result<Vec<(i64, Bytes)>> {
-    let mut values = Vec::with_capacity(sample.apps.len() + sample.adapters.len());
+    let mut values =
+        Vec::with_capacity(sample.apps.len() + sample.adapters.len() + sample.hosts.len());
     let mut lookup = db.prepare_cached("SELECT id FROM names WHERE kind=?1 AND folded=?2")?;
     let mut insert = db.prepare_cached("INSERT INTO names(kind,folded,name) VALUES(?1,?2,?3)")?;
-    for (kind, rows) in [("app", &sample.apps), ("adapter", &sample.adapters)] {
+    for (kind, rows) in [
+        ("app", &sample.apps),
+        ("adapter", &sample.adapters),
+        ("host", &sample.hosts),
+    ] {
         for (raw, bytes) in rows {
+            let owned: String;
             let name = if kind == "app" {
                 if *bytes == Bytes::default() {
                     continue;
                 }
                 app_name(raw)
+            } else if kind == "host" {
+                if *bytes == Bytes::default() {
+                    continue;
+                }
+                let Ok(parsed) = raw.trim().parse::<IpAddr>() else {
+                    continue;
+                };
+                let canonical = match parsed {
+                    IpAddr::V6(v6) => v6.to_canonical(),
+                    IpAddr::V4(v4) => IpAddr::V4(v4),
+                };
+                if canonical.is_loopback() || canonical.is_unspecified() {
+                    continue;
+                }
+                owned = canonical.to_string();
+                owned.as_str()
             } else {
                 // Only internal adapter identifiers, never alias, path or address.
                 if raw.len() > 128

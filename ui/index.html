@@ -95,14 +95,14 @@
     <div class="warning" id="appWarning" hidden></div>
     <article>
       <div class="heading browse">
-        <div class="segments" id="mode" role="group" aria-label="列表内容"><button aria-pressed="true" data-mode="summary">活跃应用</button><button data-mode="sockets">TCP 连接</button></div>
-        <label class="search"><i data-i="search"></i><input type="search" id="search" placeholder="搜索应用、PID 或地址" aria-label="搜索应用或连接"></label>
-        <select id="sort" aria-label="应用排序"><option value="speed">当前速度</option><option value="sum">累计用量</option><option value="count">连接数</option><option value="name">应用名</option></select>
+        <div class="segments" id="mode" role="group" aria-label="列表内容"><button aria-pressed="true" data-mode="summary">活跃应用</button><button data-mode="hosts">远端 IP</button><button data-mode="sockets">TCP 连接</button></div>
+        <label class="search"><i data-i="search"></i><input type="search" id="search" placeholder="搜索应用、PID 或 IP 地址" aria-label="搜索应用、IP 或连接"></label>
+        <select id="sort" aria-label="排序方式"><option value="speed">当前速度</option><option value="sum">累计总量</option><option value="rx">累计下载</option><option value="tx">累计上传</option><option value="count">连接数</option><option value="name">名称 / IP</option></select>
       </div>
       <div class="table" id="results"></div>
       <div class="pager"><span id="count"></span><div><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></div></div>
     </article>
-    <p class="info">显示已建立的 IPv4 / IPv6 TCP 连接，已过滤本机回环。应用累计值从服务启动时算起，按程序文件名合并 TCP 和 UDP 的收发量，含局域网。</p>
+    <p class="info">显示已建立的 IPv4 / IPv6 TCP 连接及按远端 IP 聚合的下载/上传流量，已过滤本机回环。应用与远端 IP 累计值均从服务启动时算起，含 TCP 与 UDP 收发量。</p>
   </section>
   <section id="usage" hidden>
     <div class="title">
@@ -142,8 +142,9 @@
     </article>
     <article>
       <div class="heading">
-        <h2>应用用量排行</h2><span id="histRange" class="muted"></span>
-        <label class="search"><i data-i="search"></i><input id="appSearch" type="search" maxlength="128" placeholder="筛选应用" aria-label="筛选历史应用"></label>
+        <div class="segments" id="usageKind" role="group" aria-label="排行维度"><button aria-pressed="true" data-kind="usage">应用排行</button><button data-kind="hosts">远端 IP</button></div>
+        <span id="histRange" class="muted"></span>
+        <label class="search"><i data-i="search"></i><input id="appSearch" type="search" maxlength="128" placeholder="筛选应用" aria-label="筛选历史应用或 IP"></label>
       </div>
       <div class="table" id="historyApps"></div>
       <div class="pager" id="histPager" hidden><span>按总用量排序</span>

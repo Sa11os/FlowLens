@@ -50,7 +50,14 @@ fn export(endpoint: &Endpoint, root: &Path, legacy: bool, mut q: Query) -> Resul
     let mut file = BufWriter::new(File::create_new(&tmp)?);
     file.write_all(b"\xef\xbb\xbf")?;
     let events = q.kind == "events";
-    let list = if events { "events" } else { "apps" };
+    let hosts = q.kind == "hosts";
+    let list = if events {
+        "events"
+    } else if hosts {
+        "hosts"
+    } else {
+        "apps"
+    };
     if events {
         writeln!(file, "时间,级别,事件,详情,次数")?;
     } else {
@@ -70,7 +77,11 @@ fn export(endpoint: &Endpoint, root: &Path, legacy: bool, mut q: Query) -> Resul
                 b["app_ms"]
             )?;
         }
-        writeln!(file, "\n应用,下载字节,上传字节")?;
+        writeln!(
+            file,
+            "\n{},下载字节,上传字节",
+            if hosts { "远端 IP" } else { "应用" }
+        )?;
     }
     loop {
         for row in data[list].as_array().context("缺少查询结果")? {

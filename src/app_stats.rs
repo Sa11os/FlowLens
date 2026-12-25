@@ -5,7 +5,7 @@
 use std::{
     collections::HashMap,
     mem::offset_of,
-    net::Ipv6Addr,
+    net::{IpAddr, Ipv4Addr, Ipv6Addr},
     path::{Path, PathBuf},
     ptr::null,
     sync::{Arc, Mutex},
@@ -53,7 +53,8 @@ impl Properties {
     }
 }
 
-type Counts = Mutex<HashMap<u32, (u64, u64)>>;
+const MAX_PENDING_KEYS: usize = 8192;
+type Counts = Mutex<HashMap<(u32, IpAddr), (u64, u64)>>;
 
 pub struct AppStats {
     controller: CONTROLTRACE_HANDLE,
@@ -128,8 +129,8 @@ impl AppStats {
         Ok(stats)
     }
 
-    /// Downloaded and uploaded bytes since the previous call, by PID.
-    pub fn take(&self) -> Result<Vec<(u32, u64, u64)>, String> {
+    /// Downloaded and uploaded bytes since the previous call, by (PID, remote IP).
+    pub fn take(&self) -> Result<Vec<(u32, IpAddr, u64, u64)>, String> {
         if self.reader.as_ref().is_none_or(JoinHandle::is_finished) {
             return Err("应用流量 ETW 会话已结束，请重新启动程序".into());
         }
@@ -150,7 +151,7 @@ impl AppStats {
         (result == ERROR_SUCCESS).then_some(u64::from(props.props.EventsLost))
     }
 
-    pub fn finish(&mut self) -> Result<Vec<(u32, u64, u64)>, String> {
+    pub fn finish(&mut self) -> Result<Vec<(u32, IpAddr, u64, u64)>, String> {
         self.shutdown();
         drain(&self.counts)
     }
@@ -245,9 +246,12 @@ fn trace_error(action: &str, status: u32) -> String {
     }
 }
 
-fn drain(counts: &Counts) -> Result<Vec<(u32, u64, u64)>, String> {
+fn drain(counts: &Counts) -> Result<Vec<(u32, IpAddr, u64, u64)>, String> {
     let mut map = counts.lock().map_err(|_| "应用流量统计已中断")?;
-    Ok(map.drain().map(|(pid, (rx, tx))| (pid, rx, tx)).collect())
+    Ok(map
+        .drain()
+        .map(|((pid, ip), (rx, tx))| (pid, ip, rx, tx))
+        .collect())
 }
 
 unsafe extern "system" fn on_event(record: *mut EVENT_RECORD) {
@@ -261,14 +265,20 @@ unsafe extern "system" fn on_event(record: *mut EVENT_RECORD) {
     let data = unsafe {
         std::slice::from_raw_parts(record.UserData.cast::<u8>(), record.UserDataLength.into())
     };
-    let Some((pid, rx, tx)) = decode(&record.EventHeader, data) else {
+    let Some((pid, ip, rx, tx)) = decode(&record.EventHeader, data) else {
         return;
     };
     // SAFETY: OpenTraceW received Arc::as_ptr for this exact type. Drop joins
     // ProcessTrace before releasing the Arc. Nothing may unwind into Windows.
     let counts = unsafe { &*record.UserContext.cast::<Counts>() };
     if let Ok(mut map) = counts.lock() {
-        let entry = map.entry(pid).or_default();
+        let key = if map.len() >= MAX_PENDING_KEYS && !map.contains_key(&(pid, ip)) {
+            // Keep per-PID totals intact even if a scan touches thousands of IPs in 1s.
+            (pid, IpAddr::V4(Ipv4Addr::UNSPECIFIED))
+        } else {
+            (pid, ip)
+        };
+        let entry = map.entry(key).or_default();
         entry.0 = entry.0.saturating_add(rx);
         entry.1 = entry.1.saturating_add(tx);
     }
@@ -278,7 +288,7 @@ fn same_guid(a: GUID, b: GUID) -> bool {
     a.data1 == b.data1 && a.data2 == b.data2 && a.data3 == b.data3 && a.data4 == b.data4
 }
 
-fn decode(header: &EVENT_HEADER, data: &[u8]) -> Option<(u32, u64, u64)> {
+fn decode(header: &EVENT_HEADER, data: &[u8]) -> Option<(u32, IpAddr, u64, u64)> {
     let event = header.EventDescriptor;
     if event.Version != 2
         || !(same_guid(header.ProviderId, TcpIpGuid) || same_guid(header.ProviderId, UdpIpGuid))
@@ -292,25 +302,30 @@ fn decode(header: &EVENT_HEADER, data: &[u8]) -> Option<(u32, u64, u64)> {
     if size == 0 || matches!(pid, 0 | u32::MAX) {
         return None;
     }
-    let loopback = match event.Opcode {
-        10 | 11 => {
-            let addresses = data.get(8..16)?;
-            addresses[0] == 127 || addresses[4] == 127
-        }
-        26 | 27 => {
-            let local = |bytes: &[u8; 16]| Ipv6Addr::from(*bytes).to_canonical().is_loopback();
-            local(data.get(8..)?.first_chunk()?) || local(data.get(24..)?.first_chunk()?)
-        }
+    let (daddr, saddr) = match event.Opcode {
+        10 | 11 => (
+            IpAddr::V4(Ipv4Addr::from(*data.get(8..)?.first_chunk::<4>()?)),
+            IpAddr::V4(Ipv4Addr::from(*data.get(12..)?.first_chunk::<4>()?)),
+        ),
+        26 | 27 => (
+            Ipv6Addr::from(*data.get(8..)?.first_chunk::<16>()?).to_canonical(),
+            Ipv6Addr::from(*data.get(24..)?.first_chunk::<16>()?).to_canonical(),
+        ),
         _ => return None, // Exclude lifecycle, retransmit, copy and failure events.
     };
-    if loopback {
+    if daddr.is_loopback() || saddr.is_loopback() {
         return None;
     }
-    if matches!(event.Opcode, 11 | 27) {
-        Some((pid, size, 0))
+    // Send: daddr is remote, saddr is local. Recv: saddr is remote, daddr is local.
+    let (remote, rx, tx) = if matches!(event.Opcode, 11 | 27) {
+        (saddr, size, 0)
     } else {
-        Some((pid, 0, size))
+        (daddr, 0, size)
+    };
+    if remote.is_unspecified() {
+        return None;
     }
+    Some((pid, remote, rx, tx))
 }
 
 #[cfg(test)]
@@ -343,17 +358,28 @@ mod tests {
     #[test]
     fn tcp_and_udp_directions_use_the_payload_pid() {
         let data = payload(70007, 65536);
+        let v4_dst: IpAddr = "192.0.2.1".parse().unwrap();
+        let v4_src: IpAddr = "10.0.0.1".parse().unwrap();
+        let v6_dst: IpAddr =
+            Ipv6Addr::from(*data[8..24].first_chunk::<16>().unwrap()).to_canonical();
+        let v6_src: IpAddr = "2001:db8::".parse().unwrap();
         for protocol in [TcpIpGuid, UdpIpGuid] {
-            for opcode in [10, 26] {
-                assert_eq!(
-                    decode(&header(protocol, opcode), &data),
-                    Some((70007, 0, 65536))
-                );
-                assert_eq!(
-                    decode(&header(protocol, opcode + 1), &data),
-                    Some((70007, 65536, 0))
-                );
-            }
+            assert_eq!(
+                decode(&header(protocol, 10), &data),
+                Some((70007, v4_dst, 0, 65536))
+            );
+            assert_eq!(
+                decode(&header(protocol, 11), &data),
+                Some((70007, v4_src, 65536, 0))
+            );
+            assert_eq!(
+                decode(&header(protocol, 26), &data),
+                Some((70007, v6_dst, 0, 65536))
+            );
+            assert_eq!(
+                decode(&header(protocol, 27), &data),
+                Some((70007, v6_src, 65536, 0))
+            );
         }
     }
 
@@ -405,9 +431,15 @@ mod tests {
             // SAFETY: the test owns all pointers for the duration of the call.
             unsafe { on_event(&mut record) };
         }
-        let mut rows = drain(&counts).unwrap();
-        rows.sort_unstable();
-        assert_eq!(rows, [(8, 38, 7), (9, 0, 16)]);
+        let rows = drain(&counts).unwrap();
+        let mut by_pid = HashMap::<u32, (u64, u64)>::new();
+        for (pid, _ip, rx, tx) in rows {
+            let e = by_pid.entry(pid).or_default();
+            e.0 += rx;
+            e.1 += tx;
+        }
+        assert_eq!(by_pid.get(&8), Some(&(38, 7)));
+        assert_eq!(by_pid.get(&9), Some(&(0, 16)));
         assert!(drain(&counts).unwrap().is_empty());
     }
 }

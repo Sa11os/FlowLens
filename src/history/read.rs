@@ -191,9 +191,17 @@ fn app_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<App> {
     })
 }
 
+fn host_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<App> {
+    Ok(App {
+        name: r.get::<_, String>(0)?,
+        bytes: bytes(r, 1)?,
+    })
+}
+
 fn report(
     buckets: Vec<Bucket>,
     mut apps: Vec<App>,
+    mut hosts: Vec<App>,
     adapters: Vec<String>,
     step: i64,
     old: bool,
@@ -206,14 +214,15 @@ fn report(
         app_ms = app_ms.saturating_add(b.app_ms);
         lost = lost.saturating_add(b.lost);
     }
-    let more = apps.len() > PAGE;
+    let more = apps.len() > PAGE || hosts.len() > PAGE;
     apps.truncate(PAGE);
+    hosts.truncate(PAGE);
     let granularity = match step {
         MINUTE => "minute",
         HOUR => "hour",
         _ => "day",
     };
-    json!({"buckets":buckets,"apps":apps,"total":total,"granularity":granularity,
+    json!({"buckets":buckets,"apps":apps,"hosts":hosts,"total":total,"granularity":granularity,
         "covered_ms":covered_ms,"app_ms":app_ms,"lost":lost,"more":more,
         "adapters":adapters,"legacy":old})
 }
@@ -288,34 +297,43 @@ fn usage(db: &Connection, q: &Query, span: &Range) -> Result<Value> {
         b.lost = b.lost.saturating_add(count(row, 4)?);
         b.bytes.add(bytes(row, 5)?);
     }
-    let apps = if q.adapter.is_empty() {
+    let by_host = q.kind == "hosts";
+    let (apps, hosts) = if q.adapter.is_empty() {
+        let dim_kind = if by_host { "host" } else { "app" };
         let mut stmt = db.prepare(&format!(
             "{SELECTED}
              SELECT n.name,sum(c.rx),sum(c.tx)
              FROM selected s CROSS JOIN counters c
              JOIN names n ON n.id=c.dim
              WHERE (c.step,c.day,c.at,c.off)=(s.step,s.day,s.at,s.off)
-               AND n.kind='app' AND instr(n.folded,?6)>0
-             GROUP BY c.dim ORDER BY sum(c.rx)+sum(c.tx) DESC,n.folded LIMIT ?7 OFFSET ?8"
+               AND n.kind=?6 AND instr(n.folded,?7)>0
+             GROUP BY c.dim ORDER BY sum(c.rx)+sum(c.tx) DESC,n.folded LIMIT ?8 OFFSET ?9"
         ))?;
-        stmt.query_map(
-            params![
-                step,
-                first,
-                span.last,
-                start,
-                stop,
-                q.filter.trim().to_lowercase(),
-                LIMIT,
-                q.offset
-            ],
-            app_row,
-        )?
-        .collect::<rusqlite::Result<_>>()?
+        let rows: Vec<App> = stmt
+            .query_map(
+                params![
+                    step,
+                    first,
+                    span.last,
+                    start,
+                    stop,
+                    dim_kind,
+                    q.filter.trim().to_lowercase(),
+                    LIMIT,
+                    q.offset
+                ],
+                if by_host { host_row } else { app_row },
+            )?
+            .collect::<rusqlite::Result<_>>()?;
+        if by_host {
+            (Vec::new(), rows)
+        } else {
+            (rows, Vec::new())
+        }
     } else {
-        Vec::new()
+        (Vec::new(), Vec::new())
     };
-    Ok(report(buckets, apps, adapters, step, false))
+    Ok(report(buckets, apps, hosts, adapters, step, false))
 }
 
 pub fn query(path: &Path, q: &Query) -> Result<Value> {
@@ -397,5 +415,5 @@ pub fn legacy(path: &Path, q: &Query) -> Result<Value> {
         .collect::<rusqlite::Result<_>>()?
     };
     tx.commit()?;
-    Ok(report(buckets, apps, Vec::new(), step, true))
+    Ok(report(buckets, apps, Vec::new(), Vec::new(), step, true))
 }

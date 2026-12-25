@@ -106,6 +106,10 @@ function appName(name){
     `<b class="mark" style="--color:${colors[idx]}">${label}</b>`;
   return `<span class="app" title="${esc(name)}">${mark}<strong>${esc(name)}</strong></span>`;
 }
+function hostName(ip,apps=[]){
+  const sub=apps?.length?`<small class="host-apps" title="${esc(apps.join('、'))}">${esc(apps.join('、'))}</small>`:'';
+  return `<span class="app" title="${esc(ip)}"><b class="mark host-mark">IP</b><span class="host-meta"><strong>${esc(ip)}</strong>${sub}</span></span>`;
+}
 function tableHeader(names,cls=''){
   return `<div class="row ${cls} labels">${names.map(n=>'<span>'+n+'</span>').join('')}</div>`;
 }
@@ -124,19 +128,28 @@ function appRows(items,full=false){
        ${full?'<span>'+a.count+'</span>':progress(a.count/max,a.count)}</button>`;
   }).join('');
 }
-function totalsTable(items,brief=false){
-  if(!items?.length)return empty('该时段暂无可用应用数据');
+function hostRows(items){
+  if(!items.length)return empty(data.app_error||data.tcp_error||'等待远端 IP 网络活动');
+  return tableHeader(['远端 IP','下载速度','上传速度','累计下载','累计上传','连接数'],'full')+items.map(h=>{
+    const values=[h.rate.rx,h.rate.tx,h.session.rx,h.session.tx];
+    const cells=values.map((n,i)=>`<span class="${i===0||i===2?'rx':'tx'}">${data.app_error?'—':format(n,i<2)}</span>`).join('');
+    return `<button class="row full action" data-host="${esc(h.ip)}">${hostName(h.ip,h.apps)}${cells}<span>${h.count}</span></button>`;
+  }).join('');
+}
+function totalsTable(items,brief=false,isHost=false){
+  if(!items?.length)return empty(isHost?'该时段暂无远端 IP 流量记录':'该时段暂无可用应用数据');
   const allBytes=total(sum(items));
-  const header=tableHeader(['应用','下载','上传',brief?'用量占比':'合计']);
+  const header=tableHeader([isHost?'远端 IP':'应用','下载','上传',brief?'用量占比':'合计']);
   return header+(brief?items.slice(0,4):items).map(item=>{
     const ratio=total(item)/(allBytes||1);
     const cell=brief?progress(ratio,(100*ratio).toFixed(1)+'%'):'<span>'+format(total(item))+'</span>';
-    return `<div class="row">${appName(item.name)}<span class="rx">${format(item.rx)}</span><span class="tx">${format(item.tx)}</span>${cell}</div>`;
+    const label=isHost?hostName(item.name):appName(item.name);
+    return `<div class="row">${label}<span class="rx">${format(item.rx)}</span><span class="tx">${format(item.tx)}</span>${cell}</div>`;
   }).join('');
 }
-function ordered(apps,sort){
-  const weight=a=>sort==='count'?a.count:sort==='sum'?total(a.session):sort==='speed'?total(a.rate):0;
-  return [...apps].sort((a,b)=>weight(b)-weight(a)||(sort==='name'?0:b.count-a.count)||a.name.localeCompare(b.name));
+function ordered(items,sort,field='name'){
+  const weight=a=>sort==='count'?a.count:sort==='rx'?a.session.rx:sort==='tx'?a.session.tx:sort==='sum'?total(a.session):sort==='speed'?total(a.rate):0;
+  return [...items].sort((a,b)=>weight(b)-weight(a)||(sort==='name'?0:b.count-a.count)||String(a[field]).localeCompare(String(b[field])));
 }
 function live(){
   if(homeDays){renderHome();renderTimeline();draw();return;}
@@ -213,17 +226,20 @@ function browse(){
   const term=$('search').value.trim().toLowerCase();
   const match=s=>String(s).toLowerCase().includes(term);
   const names=new Map(data.apps.flatMap(a=>a.pids.map(pid=>[pid,a.name])));
-  const sockets=mode==='sockets';
+  const sockets=mode==='sockets',hosts=mode==='hosts';
   $('sort').hidden=sockets;
   let items;
   if(sockets){
     items=data.connections.map(c=>({...c,name:names.get(c.pid)||'PID '+c.pid}))
       .filter(c=>[c.local,c.remote,c.pid,c.name].some(match))
       .sort((a,b)=>a.name.localeCompare(b.name)||a.pid-b.pid||a.remote.localeCompare(b.remote));
+  }else if(hosts){
+    items=ordered((data.hosts||[]).filter(h=>match(h.ip)||(h.apps||[]).some(match)),
+      data.app_error && ['speed','sum','rx','tx'].includes($('sort').value)?'count':$('sort').value,'ip');
   }else{
     const addresses=new Set(data.connections.filter(c=>match(c.local)||match(c.remote)).map(c=>c.pid));
     items=ordered(data.apps.filter(a=>match(a.name)||a.paths.some(match)||a.pids.some(p=>match(p)||addresses.has(p))),
-      data.app_error && ['speed','sum'].includes($('sort').value)?'count':$('sort').value);
+      data.app_error && ['speed','sum','rx','tx'].includes($('sort').value)?'count':$('sort').value);
   }
   const pages=Math.max(1,Math.ceil(items.length/perPage));
   page=Math.max(0,Math.min(page,pages-1));
@@ -231,11 +247,47 @@ function browse(){
   const cell=s=>`<span title="${esc(s)}">${esc(s)}</span>`;
   ink($('results'),!rows.length?empty(term?'请尝试其他搜索关键词':'等待新的网络活动'):sockets?
     tableHeader(['应用','PID','本地地址','远端地址'],'socket')+
-    rows.map(r=>`<button class="row socket action" data-app="${esc(r.name)}">${appName(r.name)}${cell(r.pid)}${cell(r.local)}${cell(r.remote)}</button>`).join(''):appRows(rows,true));
-  $('count').textContent=`共 ${items.length} ${sockets?'条连接':'个应用'}`;
+    rows.map(r=>`<button class="row socket action" data-app="${esc(r.name)}">${appName(r.name)}${cell(r.pid)}${cell(r.local)}${cell(r.remote)}</button>`).join(''):
+    hosts?hostRows(rows):appRows(rows,true));
+  $('count').textContent=`共 ${items.length} ${sockets?'条连接':hosts?'个远端 IP':'个应用'}`;
   $('page').textContent=`${page+1} / ${pages}`;
   $('prev').disabled=page===0;
   $('next').disabled=page+1===pages;
+}
+function remoteHost(endpoint){
+  if(!endpoint)return '';
+  if(endpoint.startsWith('['))return endpoint.slice(1,endpoint.indexOf(']')).replace(/^::ffff:/i,'');
+  return endpoint.slice(0,endpoint.lastIndexOf(':'));
+}
+function showHost(ip){
+  const host=(data.hosts||[]).find(h=>h.ip===ip);
+  $('detailName').textContent=ip;
+  $('detail').showModal();
+  if(!host){
+    $('detailBody').innerHTML=empty('该远端 IP 暂无本次会话记录');
+    return;
+  }
+  const names=new Map(data.apps.flatMap(a=>a.pids.map(pid=>[pid,a.name])));
+  const conns=data.connections.filter(c=>remoteHost(c.remote)===ip);
+  $('detailBody').innerHTML=`<p>最近活跃 ${stamp(host.last_at||data.at)} · 当前 TCP 连接 ${host.count} 条</p>
+    <div class="line"><span>实时速度</span><span><b class="rx">↓ ${data.app_error?'—':format(host.rate.rx,true)}</b>　<b class="tx">↑ ${data.app_error?'—':format(host.rate.tx,true)}</b></span></div>
+    <div class="line"><span>本次会话累计</span><span><b class="rx">↓ ${data.app_error?'—':format(host.session.rx)}</b>　<b class="tx">↑ ${data.app_error?'—':format(host.session.tx)}</b></span></div>
+    <div class="line"><b>历史记录</b><button class="link" id="openHostHistory">查看近 30 天该 IP 流量</button></div>
+    <div class="line"><b>关联应用（${host.apps.length}）</b><span>${host.apps.length?host.apps.map(a=>`<button class="link" data-app="${esc(a)}">${esc(a)}</button>`).join('　'):'暂无'}</span></div>
+    <div class="line"><b>当前 TCP 连接（${conns.length}）</b><button class="link" id="openHostSockets">筛选该 IP 连接</button></div>
+    ${conns.slice(0,12).map(c=>`<div class="line"><span class="path">${esc(names.get(c.pid)||'PID '+c.pid)} · ${esc(c.local)}</span><span class="muted">↔</span><span class="path">${esc(c.remote)}</span></div>`).join('')||'<p>当前无活跃 TCP 连接（UDP 或已结束的会话流量仍已累计）。</p>'}`;
+  $('openHostSockets').onclick=()=>{
+    $('detail').close();$('search').value=ip;setMode('sockets');go('apps');
+  };
+  $('openHostHistory').onclick=()=>{
+    $('detail').close();
+    $('source').value='current';
+    $('histAdapter').value='';
+    setUsageKind('hosts',false);
+    $('appSearch').value=ip;
+    setDays(document.querySelector('[data-days="30"]'));
+    go('usage');
+  };
 }
 function setMode(next){
   mode=next;page=0;
@@ -275,6 +327,7 @@ function showSnapshot(name){
   };
   $('openHistory').onclick=()=>{
     $('detail').close();
+    setUsageKind('usage',false);
     $('appSearch').value=name;
     $('source').value='current';
     $('histAdapter').value='';
@@ -381,9 +434,10 @@ all('[data-span]').forEach(b=>b.onclick=()=>{
   if(data)live();
 });
 document.addEventListener('click',event=>{
-  const app=event.target.closest('[data-app]'),rule=event.target.closest('[data-rule]');
-  if(!connected&&(app||rule))return toast('请先连接采集服务');
+  const app=event.target.closest('[data-app]'),host=event.target.closest('[data-host]'),rule=event.target.closest('[data-rule]');
+  if(!connected&&(app||host||rule))return toast('请先连接采集服务');
   if(app)showApp(app.dataset.app);
+  if(host)showHost(host.dataset.host);
   if(rule){
     if($('detail').open)$('detail').close();
     request('rule',[rule.dataset.rule,rule.dataset.block==='true']);

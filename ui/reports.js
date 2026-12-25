@@ -1,6 +1,6 @@
 // Only the latest response for each page may change its visible query.
 let report=null,displayedQuery=null,eventQuery=null,querySerial=0;
-let days=1,usagePage=0,eventPage=0,custom=null,zoom=null,eventCustom=null;
+let days=1,usagePage=0,eventPage=0,custom=null,zoom=null,eventCustom=null,usageKind='usage';
 let rank=null,homeDays=0,home=null;
 const pending=new Map();
 window.resetHistory=()=>{
@@ -112,6 +112,7 @@ all('[data-home]').forEach(b=>b.onclick=()=>setHome(b));
 function openHomeDetails(selection=null){
   if(!homeDays)return;
   const q=selection||home?.query||homeRange();
+  setUsageKind('usage',false);
   $('source').value='current';$('appSearch').value='';
   // Transfer historical scope even when the dedicated report has never loaded.
   const menu=$('histAdapter'),id=$('adapter').value;
@@ -162,19 +163,32 @@ function dates(q){
   if(q.start_ms)return stamp(q.start_ms).slice(0,16)+' 至 '+stamp(q.end_ms).slice(0,16);
   return q.from===q.to?q.from:q.from+' 至 '+q.to;
 }
+function setUsageKind(next,reload=true){
+  usageKind=next==='hosts'?'hosts':'usage';
+  const btn=document.querySelector(`[data-kind="${usageKind}"]`);
+  if(btn)pick('usageKind',btn);
+  $('appSearch').placeholder=usageKind==='hosts'?'筛选远端 IP':'筛选应用';
+  usagePage=0;
+  if(reload&&view==='usage')loadUsage();
+}
+all('[data-kind]').forEach(b=>b.onclick=()=>{
+  if(b.dataset.kind===usageKind)return;
+  $('appSearch').value='';
+  setUsageKind(b.dataset.kind,true);
+});
 function loadUsage(quiet=false){
   if(!connected)return;
   const when=zoom||custom||calendar(days||1);
   const legacy=$('source').value==='legacy';
   const adapter=legacy?'':$('histAdapter').value;
-  const q={...when,legacy,adapter,kind:'usage',offset:usagePage*100,filter:adapter?'':$('appSearch').value.trim()};
+  const q={...when,legacy,adapter,kind:legacy?'usage':usageKind,offset:usagePage*100,filter:adapter?'':$('appSearch').value.trim()};
   if(!quiet){
     clearCursor();
     $('historyScope').textContent='正在读取用量';
     $('export').disabled=true;
     warning($('reportWarning'),'');
   }
-  sendQuery(q,quiet);
+  sendQuery(q,quiet,'usage');
 }
 function renderUsage(result,q){
   if(displayedQuery&&dates(displayedQuery)!==dates(q))clearCursor();
@@ -200,12 +214,15 @@ function renderUsage(result,q){
   $('export').disabled=!result.buckets.length;
   $('zoomHint').hidden=Boolean(zoom);
   $('resetRange').hidden=!zoom;
-  $('histRange').textContent=old?'应用按日记录':adapter?'':'应用采集 '+duration(result.app_ms)+(result.lost?' · 事件丢失 '+result.lost:'');
+  $('histRange').textContent=old?'应用按日记录':adapter?'':(q.kind==='hosts'?'按远端 IP 统计 · ':'')+'采集 '+duration(result.app_ms)+(result.lost?' · 事件丢失 '+result.lost:'');
   $('appSearch').disabled=Boolean(adapter);
-  const note=adapter?'应用归因基于整机事件，请切回整机自动汇总。':
+  const isHost=q.kind==='hosts';
+  const rows=isHost?(result.hosts||[]):result.apps;
+  const note=adapter?(isHost?'远端 IP 归因基于整机事件，请切回整机自动汇总。':'应用归因基于整机事件，请切回整机自动汇总。'):
+    old&&isHost?'旧版独立记录不包含远端 IP 统计。':
     old&&q.start_ms?'旧版应用用量按日保存，请选择完整自然日。':
-    q.filter&&!result.apps.length?'该时段暂无匹配应用':'';
-  ink($('historyApps'),note?empty(note):totalsTable(result.apps));
+    q.filter&&!rows.length?(isHost?'该时段暂无匹配远端 IP':'该时段暂无匹配应用'):'';
+  ink($('historyApps'),note?empty(note):totalsTable(rows,false,isHost));
   updatePager('hist',usagePage,result.more);
   $('histPager').hidden=!result.more&&!usagePage;
   if(view==='usage')draw();

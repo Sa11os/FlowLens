@@ -1,8 +1,8 @@
 use crate::network::{self, Connection, Interface};
 use serde::Serialize;
 use std::{
-    collections::{BTreeMap, HashMap, HashSet, VecDeque},
-    net::SocketAddr,
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
+    net::{IpAddr, SocketAddr},
     time::Duration,
 };
 
@@ -75,6 +75,19 @@ pub fn external_socket(row: &Connection) -> bool {
         .is_ok_and(|addr| !addr.ip().to_canonical().is_loopback())
 }
 
+fn process_name(pid: u32, cache: &mut HashMap<u32, String>) -> String {
+    cache
+        .entry(pid)
+        .or_insert_with(|| {
+            let (mut name, _) = network::process(pid);
+            if name.starts_with("PID ") {
+                name = "未知应用".into();
+            }
+            name
+        })
+        .clone()
+}
+
 #[derive(Serialize, Default)]
 pub struct Application {
     pub name: String,
@@ -97,22 +110,20 @@ impl Applications {
     pub fn sample(
         &mut self,
         connections: &[Connection],
-        counts: Vec<(u32, u64, u64)>,
+        counts: &[(u32, IpAddr, u64, u64)],
         elapsed: Duration,
+        pid_names: &mut HashMap<u32, String>,
     ) -> Vec<Application> {
         let mut by_pid = BTreeMap::<u32, (usize, Bytes)>::new();
         for c in connections {
             by_pid.entry(c.pid).or_default().0 += 1;
         }
-        for (pid, rx, tx) in counts {
+        for &(pid, _ip, rx, tx) in counts {
             by_pid.entry(pid).or_default().1.add(Bytes { rx, tx });
         }
         let mut by_name = BTreeMap::<String, Application>::new();
         for (pid, (count, delta)) in by_pid {
-            let (mut name, _) = network::process(pid);
-            if name.starts_with("PID ") {
-                name = "未知应用".into();
-            }
+            let name = process_name(pid, pid_names);
             let app = by_name
                 .entry(name.to_lowercase())
                 .or_insert_with(|| Application {
@@ -129,6 +140,144 @@ impl Applications {
             app.rate = app.delta.rate(elapsed);
         }
         by_name.into_values().collect()
+    }
+}
+
+const MAX_TRACKED_HOSTS: usize = 2048;
+const MAX_FRAME_HOSTS: usize = 200;
+const MAX_PERSIST_HOSTS: usize = 128;
+const MAX_HOST_APPS: usize = 5;
+
+#[derive(Serialize, Default, Clone)]
+pub struct Host {
+    pub ip: String,
+    pub count: usize,
+    pub apps: Vec<String>,
+    pub rate: Bytes,
+    pub session: Bytes,
+    pub last_at: i64,
+}
+
+#[derive(Default)]
+struct HostState {
+    session: Bytes,
+    apps: BTreeSet<String>,
+    last_at: i64,
+}
+
+#[derive(Default)]
+pub struct Hosts {
+    totals: HashMap<IpAddr, HostState>,
+}
+
+impl Hosts {
+    pub fn sample(
+        &mut self,
+        at: i64,
+        connections: &[Connection],
+        counts: &[(u32, IpAddr, u64, u64)],
+        elapsed: Duration,
+        pid_names: &mut HashMap<u32, String>,
+    ) -> (Vec<Host>, Vec<(String, Bytes)>) {
+        let mut active = HashMap::<IpAddr, (usize, Bytes, BTreeSet<String>)>::new();
+        for c in connections {
+            let Ok(addr) = c.remote.parse::<SocketAddr>() else {
+                continue;
+            };
+            let ip = addr.ip().to_canonical();
+            if ip.is_loopback() || ip.is_unspecified() {
+                continue;
+            }
+            let entry = active.entry(ip).or_default();
+            entry.0 += 1;
+            let name = process_name(c.pid, pid_names);
+            if name != "未知应用" && entry.2.len() < MAX_HOST_APPS {
+                entry.2.insert(name);
+            }
+        }
+        for &(pid, raw_ip, rx, tx) in counts {
+            let ip = match raw_ip {
+                IpAddr::V6(v6) => v6.to_canonical(),
+                IpAddr::V4(v4) => IpAddr::V4(v4),
+            };
+            if ip.is_loopback() || ip.is_unspecified() {
+                continue;
+            }
+            let entry = active.entry(ip).or_default();
+            entry.1.add(Bytes { rx, tx });
+            let name = process_name(pid, pid_names);
+            if name != "未知应用" && entry.2.len() < MAX_HOST_APPS {
+                entry.2.insert(name);
+            }
+        }
+        let mut deltas = Vec::new();
+        for (&ip, &(_count, delta, ref apps)) in &active {
+            let state = self.totals.entry(ip).or_default();
+            state.session.add(delta);
+            state.last_at = at;
+            for app in apps {
+                if state.apps.len() >= MAX_HOST_APPS {
+                    break;
+                }
+                state.apps.insert(app.clone());
+            }
+            if delta != Bytes::default() {
+                deltas.push((ip.to_string(), delta));
+            }
+        }
+        if self.totals.len() > MAX_TRACKED_HOSTS {
+            let mut order: Vec<(IpAddr, u64, i64)> = self
+                .totals
+                .iter()
+                .map(|(&ip, s)| (ip, s.session.rx.saturating_add(s.session.tx), s.last_at))
+                .collect();
+            order.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(b.2.cmp(&a.2)));
+            let keep: HashSet<IpAddr> = order
+                .into_iter()
+                .take(MAX_TRACKED_HOSTS)
+                .map(|(ip, _, _)| ip)
+                .collect();
+            self.totals
+                .retain(|ip, _| keep.contains(ip) || active.contains_key(ip));
+        }
+        deltas.sort_unstable_by(|a, b| {
+            let ta = a.1.rx.saturating_add(a.1.tx);
+            let tb = b.1.rx.saturating_add(b.1.tx);
+            tb.cmp(&ta).then_with(|| a.0.cmp(&b.0))
+        });
+        deltas.truncate(MAX_PERSIST_HOSTS);
+
+        let mut list: Vec<Host> = self
+            .totals
+            .iter()
+            .map(|(&ip, state)| {
+                let (count, delta) = active
+                    .get(&ip)
+                    .map(|(c, d, _)| (*c, *d))
+                    .unwrap_or_default();
+                Host {
+                    ip: ip.to_string(),
+                    count,
+                    apps: state.apps.iter().cloned().collect(),
+                    rate: delta.rate(elapsed),
+                    session: state.session,
+                    last_at: state.last_at,
+                }
+            })
+            .collect();
+        list.sort_unstable_by(|a, b| {
+            let ra = a.rate.rx.saturating_add(a.rate.tx);
+            let rb = b.rate.rx.saturating_add(b.rate.tx);
+            let sa = a.session.rx.saturating_add(a.session.tx);
+            let sb = b.session.rx.saturating_add(b.session.tx);
+            rb.cmp(&ra)
+                .then(b.count.cmp(&a.count))
+                .then(sb.cmp(&sa))
+                .then(b.last_at.cmp(&a.last_at))
+                .then_with(|| a.ip.cmp(&b.ip))
+        });
+        list.truncate(MAX_FRAME_HOSTS);
+        (list, deltas)
     }
 }
 
@@ -315,5 +464,35 @@ mod tests {
             remote: "192.168.0.7:445".into(),
             local: String::new()
         }));
+    }
+    #[test]
+    fn hosts_track_rx_tx_connections_and_apps_per_ip() {
+        let mut hosts = Hosts::default();
+        let mut names = HashMap::from([(100, "chrome.exe".into()), (200, "curl.exe".into())]);
+        let ip1: IpAddr = "93.184.216.34".parse().unwrap();
+        let ip2: IpAddr = "198.51.100.8".parse().unwrap();
+        let conns = vec![Connection {
+            pid: 100,
+            local: "192.168.1.5:50000".into(),
+            remote: "93.184.216.34:443".into(),
+        }];
+        let counts = vec![
+            (100, ip1, 4096, 1024),
+            (200, ip2, 512, 8192),
+            (100, IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), 999, 999),
+        ];
+        let (list, deltas) =
+            hosts.sample(10_000, &conns, &counts, Duration::from_secs(1), &mut names);
+        assert_eq!(list.len(), 2);
+        assert_eq!(deltas.len(), 2);
+        let h1 = list.iter().find(|h| h.ip == "93.184.216.34").unwrap();
+        assert_eq!(h1.count, 1);
+        assert_eq!(h1.rate, Bytes { rx: 4096, tx: 1024 });
+        assert_eq!(h1.session, Bytes { rx: 4096, tx: 1024 });
+        assert_eq!(h1.apps, vec!["chrome.exe"]);
+        let h2 = list.iter().find(|h| h.ip == "198.51.100.8").unwrap();
+        assert_eq!(h2.count, 0);
+        assert_eq!(h2.session, Bytes { rx: 512, tx: 8192 });
+        assert_eq!(h2.apps, vec!["curl.exe"]);
     }
 }

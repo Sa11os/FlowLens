@@ -39,6 +39,9 @@
     click('[data-home="0"]');check(!homeDays&&!$('liveMetrics').hidden,'return to real-time');
     click('[data-view="apps"]');
     fits();
+    click('[data-mode="hosts"]');
+    fits();
+    click('[data-mode="summary"]');
     if(data.apps.some(app=>app.count>0))await until(()=>data.connections.length||data.tcp_error||data.apps.every(a=>!a.count),'local TCP detail');
     const tcpCount=data.connections.length;
     if(data.apps.length){

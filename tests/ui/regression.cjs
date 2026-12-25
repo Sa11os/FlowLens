@@ -55,6 +55,15 @@ try{
   assert.ok($('results').querySelector('.mark'));
   w.receive({...next,seq:5,icons:{'example.exe':'data:image/png;base64,'+'A'.repeat(6000)}});
   assert.equal($('results').querySelector('img.app-icon'),null);
+  // Remote IP (hosts) live view and historical query switching.
+  w.receive({...next,seq:6,hosts:[{ip:'93.184.216.34',count:2,apps:['Example.exe'],rate:{rx:2048,tx:512},session:{rx:8192,tx:4096},last_at:now}]});
+  click('[data-mode="hosts"]');
+  assert.match($('results').textContent,/93\.184\.216\.34/);
+  assert.match($('count').textContent,/1 个远端 IP/);
+  click('[data-view="usage"]');click('[data-kind="hosts"]');
+  const hostQ=query();assert.equal(hostQ.kind,'hosts');
+  w.queryResult(hostQ.id,{buckets:[],apps:[],hosts:[{name:'93.184.216.34',rx:8192,tx:4096}],total:{rx:8192,tx:4096},granularity:'day',covered_ms:60000,app_ms:60000,lost:0,more:false,adapters:['nic-1'],legacy:false},null);
+  assert.match($('historyApps').textContent,/93\.184\.216\.34/);
   assert.equal(errors.length,0,errors.map(e=>e.message).join(';'));
   console.log('PASS: homepage switch/range, out-of-order reply, historical adapter, detail transfer, return to live, startup opt-in/disable, icon cache/fallback/unsafe URI.');
 }finally{w.close();}

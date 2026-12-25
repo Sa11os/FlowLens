@@ -40,6 +40,7 @@ pub struct Sample {
     pub seq: u64,
     pub usage: Bytes,
     pub apps: Vec<(String, Bytes)>,
+    pub hosts: Vec<(String, Bytes)>,
     pub adapters: Vec<(String, Bytes)>,
     pub alerts: Vec<Alert>,
     pub covered_ms: u64,
