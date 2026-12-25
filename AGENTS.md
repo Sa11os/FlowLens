@@ -20,7 +20,12 @@
 ## 2. 变更日志与 Git 标签
 
 - 每次递增版本必须同步更新根目录 [CHANGELOG.md](CHANGELOG.md)，按日期与版本号记录面向用户的 **新增 / 优化 / 修复** 条目。
-- 推送发布版本到远端 `master` 时，建议同步打上对应的轻量/附注标签（如 `v0.2.0`）。
+- 推送发布版本到远端 `master` 时，必须打上与 `Cargo.toml` 一致的附注标签（如 `v0.4.0`），以触发 `.github/workflows/release.yml` 自动构建并发布 GitHub Release。
+- **`tag` 快捷发版指令（强制响应）**：当用户单独发送 `tag`（或要求为本次/上次提交打 tag）时，Agent 必须直接执行以下完整发版流程：
+  1. 检查工作区及自上一个 `v*` 标签以来的提交内容（含未提交改动或尚未打 tag 的最近提交）。
+  2. 按第 1 节 SemVer 规则自动分配新的版本号（`PATCH` / `MINOR` / `MAJOR`）；若 `Cargo.toml` 尚未递增，则同步更新 `Cargo.toml`、`Cargo.lock`、`packaging/FlowLens.iss` 与 `CHANGELOG.md`。
+  3. 运行 `cargo fmt --all -- --check` 与 `cargo test --locked` 校验无误后提交（若有新改动），为目标提交创建附注标签 `git tag -a v<version> -m "FlowLens v<version>"`。
+  4. 将 `master` 分支与 `v<version>` 标签一并推送至远端 `origin`，触发 GitHub Actions 自动构建与 Release 发布，并向用户汇报新版本号、提交哈希与发布链接。
 
 ## 3. 产物目录与文件管理（强制）
 
