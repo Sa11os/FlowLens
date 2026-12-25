@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本规范（SemVer），版本号以 `Cargo.toml` 为唯一真相源。
 
+## [0.5.1] - 2026-12-26
+
+### 修复
+- **GitHub Actions 自动发布流水线切换至原生 `windows-latest`**：
+  - 移除易失败的 Ubuntu + Wine Docker（`amake/innosetup`）封装，改为在 `windows-latest` 上使用原生 MSVC 工具链、完整 `cargo test --locked` 与原生 Inno Setup 6（[Build.ps1](packaging/Build.ps1)）构建并发布 `FlowLens-Setup-<version>-x64.exe`、`FlowLens-<version>-win-x64.zip` 与 `SHA256SUMS.txt`。
+
 ## [0.5.0] - 2026-12-26
 
 ### 新增

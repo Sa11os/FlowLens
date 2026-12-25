@@ -1,4 +1,4 @@
-name: Release (Ubuntu -> Windows x64)
+name: Release (Windows x64)
 
 on:
   push:
@@ -11,8 +11,8 @@ permissions:
 
 jobs:
   build-and-release:
-    name: Build Windows x64 Installer on Ubuntu
-    runs-on: ubuntu-latest
+    name: Build Windows x64 Installer
+    runs-on: windows-latest
 
     steps:
       - name: Checkout repository
@@ -20,91 +20,81 @@ jobs:
 
       - name: Read version from Cargo.toml and verify tag
         id: meta
-        shell: bash
+        shell: pwsh
         run: |
-          set -euo pipefail
-          VERSION=$(awk -F'"' '/^version *= *"/ {print $2; exit}' Cargo.toml)
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Package version: $VERSION"
-          if [[ "${GITHUB_REF_TYPE:-}" == "tag" ]]; then
-            if [[ "$GITHUB_REF_NAME" != "v$VERSION" ]]; then
-              echo "::error::Tag $GITHUB_REF_NAME does not match Cargo.toml version v$VERSION"
-              exit 1
-            fi
-          fi
+          $ErrorActionPreference = 'Stop'
+          $line = Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1
+          if (-not $line) { throw "Could not read package.version from Cargo.toml" }
+          $version = $line.Matches[0].Groups[1].Value
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "tag=v$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Package version: $version"
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            Write-Error "Tag $($env:GITHUB_REF_NAME) does not match Cargo.toml version v$version"
+            exit 1
+          }
 
-      - name: Install MinGW-w64 cross toolchain and zip
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            gcc-mingw-w64-x86-64 \
-            binutils-mingw-w64-x86-64 \
-            zip
-
-      - name: Setup Rust stable with Windows GNU target
+      - name: Setup Rust stable
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
-          targets: x86_64-pc-windows-gnu
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
 
-      - name: Format, portable unit tests, and Windows cross-check
+      - name: Ensure Inno Setup 6 is installed
+        shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
+          $candidates = @(
+            (Get-Command iscc -ErrorAction SilentlyContinue | ForEach-Object { $_.Source }),
+            'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
+            'C:\Program Files\Inno Setup 6\ISCC.exe'
+          ) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) }
+          if (-not $candidates) {
+            Write-Host "ISCC.exe not pre-installed, installing via Chocolatey..."
+            choco install innosetup --no-progress -y
+          }
+          $iscc = @(
+            (Get-Command iscc -ErrorAction SilentlyContinue | ForEach-Object { $_.Source }),
+            'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
+            'C:\Program Files\Inno Setup 6\ISCC.exe'
+          ) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
+          if (-not $iscc) { throw "Inno Setup 6 (ISCC.exe) is unavailable" }
+          Write-Host "Using Inno Setup compiler: $iscc"
+
+      - name: Format and unit tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
           cargo fmt --all -- --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked --manifest-path tests/portable-icons/Cargo.toml
-          cargo check --locked --target x86_64-pc-windows-gnu --tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Cross-compile FlowLens release binary (x86_64-pc-windows-gnu)
-        run: |
-          cargo build --release --locked --target x86_64-pc-windows-gnu
-          mkdir -p target/release
-          cp target/x86_64-pc-windows-gnu/release/flowlens.exe target/release/flowlens.exe
-          file target/release/flowlens.exe
-
-      - name: Build portable ZIP package
+      - name: Build release installer, portable ZIP, and SHA256SUMS
+        shell: pwsh
         env:
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
-          set -euo pipefail
-          RELEASE_DIR="dist/releases/v${VERSION}"
-          STAGE_DIR="$(mktemp -d)"
-          mkdir -p "$RELEASE_DIR"
-          cp target/release/flowlens.exe "$STAGE_DIR/flowlens.exe"
-          for f in Install.bat Uninstall.bat Prompt.ps1 Common.ps1 Install.ps1 Uninstall.ps1 Usage.md; do
-            cp "packaging/$f" "$STAGE_DIR/$f"
-          done
-          (cd "$STAGE_DIR" && zip -9 -r "$GITHUB_WORKSPACE/$RELEASE_DIR/FlowLens-${VERSION}-win-x64.zip" .)
-          rm -rf "$STAGE_DIR"
-
-      - name: Build Inno Setup EXE installer via Docker (amake/innosetup)
-        env:
-          VERSION: ${{ steps.meta.outputs.version }}
-        run: |
-          set -euo pipefail
-          RELEASE_DIR="dist/releases/v${VERSION}"
-          mkdir -p "$RELEASE_DIR"
-          chmod -R a+rwX dist
-          docker run --rm -i \
-            -v "${GITHUB_WORKSPACE}:/work" \
-            amake/innosetup \
-            "/DAppVersion=${VERSION}" \
-            packaging/FlowLens.iss
-          ls -lh "${RELEASE_DIR}/FlowLens-Setup-${VERSION}-x64.exe"
-
-      - name: Generate SHA256SUMS.txt
-        env:
-          VERSION: ${{ steps.meta.outputs.version }}
-        run: |
-          set -euo pipefail
-          RELEASE_DIR="dist/releases/v${VERSION}"
-          (
-            cd "$RELEASE_DIR"
-            sha256sum "FlowLens-Setup-${VERSION}-x64.exe" "FlowLens-${VERSION}-win-x64.zip" > SHA256SUMS.txt
-            cat SHA256SUMS.txt
+          $ErrorActionPreference = 'Stop'
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\packaging\Build.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $releaseDir = "dist/releases/v$env:VERSION"
+          $expected = @(
+            "$releaseDir/FlowLens-Setup-$env:VERSION-x64.exe",
+            "$releaseDir/FlowLens-$env:VERSION-win-x64.zip",
+            "$releaseDir/SHA256SUMS.txt"
           )
+          foreach ($f in $expected) {
+            if (-not (Test-Path -LiteralPath $f -PathType Leaf)) {
+              throw "Expected release artifact missing: $f"
+            }
+          }
+          Get-ChildItem -Path $releaseDir | Format-Table Name, Length -AutoSize
+          Get-Content -LiteralPath "$releaseDir/SHA256SUMS.txt"
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
@@ -117,19 +107,27 @@ jobs:
 
       - name: Extract release notes from CHANGELOG.md
         if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
         env:
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
-          set -euo pipefail
-          awk -v ver="## [${VERSION}]" '
-            index($0, ver) == 1 { found=1; next }
-            found && /^## \[/ { exit }
-            found { print }
-          ' CHANGELOG.md > release-notes.md
-          if [[ ! -s release-notes.md ]]; then
-            echo "FlowLens v${VERSION} Windows x64 release." > release-notes.md
-          fi
-          cat release-notes.md
+          $ErrorActionPreference = 'Stop'
+          $lines = Get-Content -LiteralPath CHANGELOG.md -Encoding utf8
+          $found = $false
+          $notes = [System.Collections.Generic.List[string]]::new()
+          $prefix = "## [$env:VERSION]"
+          foreach ($line in $lines) {
+            if (-not $found) {
+              if ($line.StartsWith($prefix)) { $found = $true }
+              continue
+            }
+            if ($line -match '^## \[') { break }
+            $notes.Add($line)
+          }
+          $text = ($notes -join "`n").Trim()
+          if (-not $text) { $text = "FlowLens v$env:VERSION Windows x64 release." }
+          [IO.File]::WriteAllText((Join-Path $PWD 'release-notes.md'), $text + "`n", [Text.UTF8Encoding]::new($false))
+          Get-Content -LiteralPath release-notes.md -Encoding utf8
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
