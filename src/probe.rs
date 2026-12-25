@@ -19,8 +19,8 @@ fn directory(id: &str) -> Result<PathBuf> {
         id.len() <= 32 && id.bytes().all(|b| b.is_ascii_digit()),
         "无效的测试标识"
     );
-    Ok(std::env::current_dir()?
-        .join("target")
+    Ok(std::env::temp_dir()
+        .join("FlowLens-probe")
         .join(format!("smoke-{id}")))
 }
 pub fn worker(id: &str) -> Result<()> {
@@ -89,6 +89,7 @@ impl Drop for TestHost {
             let _ = self.child.kill();
             let _ = self.child.wait();
         }
+        let _ = fs::remove_dir_all(&self.dir);
     }
 }
 pub fn smoke() -> Result<()> {

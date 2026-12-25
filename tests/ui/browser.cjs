@@ -1,6 +1,6 @@
 const {chromium}=require('playwright');const fs=require('node:fs'),assert=require('node:assert/strict');
 const path=require('node:path');const src=path.resolve(__dirname,'../../ui')+'/';
-const html=fs.readFileSync(src+'index.html','utf8').replace('/*STYLE*/',fs.readFileSync(src+'style.css','utf8')).replace('/*SCRIPT*/',['app.js','charts.js','reports.js'].map(x=>fs.readFileSync(src+x,'utf8')).join('\n')).replace('<title>FlowLens</title>','<title>FlowLens</title><script>window.messages=[];window.ipc={postMessage:s=>messages.push(s)};<\/script>');
+const html=fs.readFileSync(src+'index.html','utf8').replace('/*STYLE*/',fs.readFileSync(src+'style.css','utf8')).replace('/*SCRIPT*/',['i18n.js','app.js','charts.js','reports.js'].map(x=>fs.readFileSync(src+x,'utf8')).join('\n')).replace('<title>FlowLens</title>','<title>FlowLens</title><script>window.messages=[];window.ipc={postMessage:s=>messages.push(s)};<\/script>');
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.FLOWLENS_CHROMIUM||undefined,headless:true,args:['--disable-dev-shm-usage']});
  try{

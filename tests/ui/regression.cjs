@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'), path=require('node:path');
 const repo=process.argv[2]||path.resolve(__dirname,'../..');
 const dir=path.join(repo,'ui');
-const code=['app.js','charts.js','reports.js'].map(f=>fs.readFileSync(path.join(dir,f),'utf8')).join('\n');
+const code=['i18n.js','app.js','charts.js','reports.js'].map(f=>fs.readFileSync(path.join(dir,f),'utf8')).join('\n');
 const html=fs.readFileSync(path.join(dir,'index.html'),'utf8').replace('/*STYLE*/','').replace('/*SCRIPT*/',code);
 const messages=[],errors=[];
 const {VirtualConsole}=require('jsdom');
@@ -41,6 +41,7 @@ try{
   click('#settings');assert.ok(messages.includes('startup:get'));w.startupState({available:true,enabled:false,silent:false});assert.equal($('silentStart').disabled,true);
   $('autoStart').click();assert.equal($('silentStart').disabled,false);$('silentStart').click();$('saveStartup').click();assert.ok(messages.includes('startup:set:[true,true]'));
   w.startupState({available:true,enabled:true,silent:true});assert.equal($('saveStartup').disabled,false);$('autoStart').click();$('saveStartup').click();assert.ok(messages.includes('startup:set:[false,false]'));
+  $('closeAction').value='tray';$('closeAction').onchange();assert.ok(messages.some(m=>m.startsWith('prefs:')&&m.includes('"close_to_tray":true')));
   // The actual icon rendering must use only a bounded PNG URI. A missing,
   // unsafe, inherited or oversized value must keep the first letter.
   const iconApp={name:'Example.exe',rate:{rx:1,tx:2},session:{rx:1,tx:2},pids:[1],paths:[],count:1};

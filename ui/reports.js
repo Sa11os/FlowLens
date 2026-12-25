@@ -167,7 +167,7 @@ function setUsageKind(next,reload=true){
   usageKind=next==='hosts'?'hosts':'usage';
   const btn=document.querySelector(`[data-kind="${usageKind}"]`);
   if(btn)pick('usageKind',btn);
-  $('appSearch').placeholder=usageKind==='hosts'?'筛选远端 IP':'筛选应用';
+  $('appSearch').placeholder=usageKind==='hosts'?t('filter_hosts'):t('filter_apps');
   usagePage=0;
   if(reload&&view==='usage')loadUsage();
 }
@@ -258,7 +258,7 @@ function selectInterval(a,b){
 function updatePager(key,n,more){
   $(key+'Prev').disabled=n===0;
   $(key+'Next').disabled=!more;
-  $(key+'Page').textContent=`第 ${n+1} 页`;
+  $(key+'Page').textContent=t('page_n',n+1);
 }
 $('resetRange').onclick=()=>{zoom=null;usagePage=0;loadUsage();};
 $('query').onclick=()=>{
@@ -292,7 +292,7 @@ function renderEvents(result,q){
   eventQuery=q;
   $('eventExport').disabled=!connected||!result.events.length;
   const items=result.events.map(e=>{
-    const note=esc(profileNames[e.detail]||e.detail);
+    const note=esc(profileName(e.detail));
     const count=e.count>1?' × '+e.count:'';
     return `<button class="event" data-at="${e.at}"><time title="${stamp(e.at)}">${stamp(e.at).slice(5)}</time>
       <span class="${e.warn?'warn':''}">${esc(e.title)}${count}</span>
@@ -358,49 +358,62 @@ $('appSearch').oninput=delayed(()=>{usagePage=0;loadUsage();});
 
 // Display options belong to the user. Collection settings apply to the machine.
 const scheme=matchMedia('(prefers-color-scheme: dark)');
-const keepLabels={minutes:'分钟汇总',hours:'小时汇总',days:'每日汇总',events:'监测事件'};
-const keepKeys=Object.keys(keepLabels);
-$('retention').innerHTML=keepKeys.map(key=>`<div class="line">
-  <label for="keep-${key}">${keepLabels[key]}</label>
-  <input type="number" min="1" max="3650" step="1" id="keep-${key}" required>
-</div>`).join('');
+const keepKeys=['minutes','hours','days','events'];
+function buildRetentionInputs(){
+  const saved={};
+  for(const k of keepKeys){const el=$('keep-'+k);if(el)saved[k]=el.value;}
+  $('retention').innerHTML=keepKeys.map(key=>`<div class="line">
+    <label for="keep-${key}">${esc(t('keep_'+key))}</label>
+    <input type="number" min="1" max="3650" step="1" id="keep-${key}" required>
+  </div>`).join('');
+  for(const k of keepKeys){if(saved[k])$('keep-'+k).value=saved[k];}
+}
+buildRetentionInputs();
 function applyTheme(){
   const theme=$('theme').value;
-  document.documentElement.classList.toggle('dark',theme==='dark'||theme==='auto'&&scheme.matches);
+  const isDark=theme==='dark'||theme==='auto'&&scheme.matches;
+  document.documentElement.classList.toggle('dark',isDark);
+  post('theme:'+(isDark?'dark':'light'));
   draw();
 }
-function savePrefs(){request('prefs',{theme:$('theme').value,read:lastRead});}
+function savePrefs(){request('prefs',{theme:$('theme').value,lang:$('lang')?$('lang').value:'auto',read:lastRead,close_to_tray:$('closeAction').value==='tray'});}
 $('theme').onchange=()=>{applyTheme();savePrefs();};
+if($('lang'))$('lang').onchange=()=>{applyLang();savePrefs();};
+$('closeAction').onchange=()=>{
+  savePrefs();
+  toast($('closeAction').value==='tray'?t('toast_close_tray'):t('toast_close_exit'));
+};
 scheme.addEventListener('change',applyTheme);
 function modeLabel(mode){
-  return {service:'Windows 系统服务',portable:'开发后台进程',smoke:'隔离自检'}[mode]||'等待连接';
+  return {service:t('mode_service'),portable:t('mode_portable'),smoke:t('mode_smoke')}[mode]||t('mode_wait');
 }
 function recordList(id,rows){
   ink($(id),rows.map(([k,v,cls=''])=>`<div class="line"><dt>${esc(k)}</dt><dd class="${cls}">${esc(v)}</dd></div>`).join(''));
 }
 function diagnostics(){
-  const state=connected?modeLabel(data.mode):stateLabel[connection]||'等待连接';
+  const state=connected?modeLabel(data.mode):stateLabel(connection);
   const maintenance=data?.maintenance;
   const paths={
     service:'%ProgramData%\\FlowLens',
     portable:'%LOCALAPPDATA%\\FlowLens\\portable',
-    smoke:'隔离自检目录'
+    smoke:'smoke'
   };
   recordList('health',[
-    ['运行状态',state,connected?'safe':'warn'],
-    ['采集启动',data?.started?stamp(data.started):'—'],
-    ['最后采样',data?.at?stamp(data.at):'—'],
-    ['应用采集',connected?data.app_error||'ETW 正常':'—',connected&&data.app_error?'warn':''],
-    ['丢失事件',data?.lost??'—'],
+    [t('d_ver'),data?.version?'v'+data.version:'—'],
+    [t('d_state'),state,connected?'safe':'warn'],
+    [t('d_started'),data?.started?stamp(data.started):'—'],
+    [t('d_last'),data?.at?stamp(data.at):'—'],
+    [t('d_etw'),connected?data.app_error||t('d_etw_ok'):'—',connected&&data.app_error?'warn':''],
+    [t('d_lost'),data?.lost??'—'],
   ]);
   recordList('storage',[
-    ['数据库占用',format(data?.db_bytes)],
-    ['诊断日志',format(data?.log_bytes)],
-    ['最后保存',data?.saved?stamp(data.saved):'等待保存'],
-    ['待写入样本',data?.backlog??'—'],
-    ['上次维护',maintenance?stamp(maintenance.at)+' · '+maintenance.message:'暂无维护记录'],
-    ['数据目录',paths[data?.mode]||'连接后显示'],
-    ['CSV 导出','%LOCALAPPDATA%\\FlowLens\\Exports'],
+    [t('d_db'),format(data?.db_bytes)],
+    [t('d_log'),format(data?.log_bytes)],
+    [t('d_saved'),data?.saved?stamp(data.saved):t('sb_wait_save')],
+    [t('d_backlog'),data?.backlog??'—'],
+    [t('d_maint'),maintenance?stamp(maintenance.at)+' · '+maintenance.message:t('d_no_maint')],
+    [t('d_dir'),paths[data?.mode]||t('d_wait_conn')],
+    [t('d_export'),'%LOCALAPPDATA%\\FlowLens\\Exports'],
   ]);
   $('startService').disabled=connected||connection==='starting';
   $('stopService').disabled=!connected;
@@ -415,6 +428,9 @@ function syncSettings(first,reconnect){
   if(first){
     lastRead=data.prefs?.read||0;
     $('theme').value=data.prefs?.theme||'auto';
+    if($('lang'))$('lang').value=data.prefs?.lang||'auto';
+    $('closeAction').value=data.prefs?.close_to_tray?'tray':'exit';
+    applyLang();
     applyTheme();
   }
   if(reconnect||view!=='prefs'){
@@ -480,6 +496,7 @@ $('purge').onclick=()=>{
   },true);
 };
 $('purgeFrom').oninput=$('purgeTo').oninput=()=>$('purgeTo').setCustomValidity('');
+applyLang();
 applyTheme();
 diagnostics();
 post('ready');
@@ -490,7 +507,7 @@ window.startupState=state=>{
   $('silentStart').checked=Boolean(state.silent);
   $('autoStart').disabled=$('saveStartup').disabled=!state.available;
   $('silentStart').disabled=!state.available||!state.enabled;
-  $('startupNote').textContent=state.error||'仅当前 Windows 账户；系统启动应用设置可覆盖此注册项。后台采集服务独立运行，手动打开始终显示主窗口。';
+  $('startupNote').textContent=state.error||t('startup_default');
 };
 $('autoStart').onchange=()=>{
   $('silentStart').disabled=!$('autoStart').checked;

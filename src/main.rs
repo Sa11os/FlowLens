@@ -15,6 +15,7 @@ mod rules;
 mod startup;
 mod traffic;
 mod traffic_types;
+mod tray;
 mod writer;
 use anyhow::{Context, Result, bail, ensure};
 use client::{Command, Endpoint};
@@ -40,6 +41,7 @@ enum Message {
     Ipc(String),
     Frame(String),
     Script(String),
+    Tray(tray::TrayAction),
 }
 
 fn app_icon() -> Option<Icon> {
@@ -61,6 +63,54 @@ fn app_icon() -> Option<Icon> {
         }
     }
     Icon::from_rgba(pixels, 64, 64).ok()
+}
+
+fn apply_titlebar_theme(hwnd: isize, dark: bool) {
+    #[link(name = "dwmapi")]
+    unsafe extern "system" {
+        fn DwmSetWindowAttribute(
+            hwnd: isize,
+            attribute: u32,
+            value: *const std::ffi::c_void,
+            size: u32,
+        ) -> i32;
+    }
+    const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
+    const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+    const DWMWA_BORDER_COLOR: u32 = 34;
+    const DWMWA_CAPTION_COLOR: u32 = 35;
+    const DWMWCP_ROUND: u32 = 2;
+    let use_dark: u32 = u32::from(dark);
+    let corner: u32 = DWMWCP_ROUND;
+    // COLORREF is 0x00BBGGRR: dark #202020 / border #383838, light #f3f3f3 / border #d0d0d0.
+    let caption: u32 = if dark { 0x0020_2020 } else { 0x00F3_F3F3 };
+    let border: u32 = if dark { 0x0038_3838 } else { 0x00D0_D0D0 };
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            (&raw const use_dark).cast(),
+            size_of::<u32>() as u32,
+        );
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            (&raw const corner).cast(),
+            size_of::<u32>() as u32,
+        );
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_BORDER_COLOR,
+            (&raw const border).cast(),
+            size_of::<u32>() as u32,
+        );
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_CAPTION_COLOR,
+            (&raw const caption).cast(),
+            size_of::<u32>() as u32,
+        );
+    }
 }
 
 fn user_dir() -> Result<PathBuf> {
@@ -160,6 +210,8 @@ fn window_with_startup(
     let icon = app_icon();
     let window = WindowBuilder::new()
         .with_title("FlowLens")
+        .with_decorations(false)
+        .with_undecorated_shadow(true)
         .with_window_icon(icon.clone())
         .with_taskbar_icon(icon)
         .with_inner_size(LogicalSize::new(1190., 790.))
@@ -174,6 +226,8 @@ fn window_with_startup(
         .replace(
             "/*SCRIPT*/",
             concat!(
+                include_str!("../ui/i18n.js"),
+                "\n",
                 include_str!("../ui/app.js"),
                 "\n",
                 include_str!("../ui/charts.js"),
@@ -207,7 +261,17 @@ fn window_with_startup(
         .build(&window)
         .context("WebView2 初始化失败，请检查 WebView2 Runtime")?;
 
-    if silent && !smoke {
+    let mut close_to_tray = !smoke && client::close_to_tray(&dir);
+    let _tray = if !smoke {
+        let tray_proxy = events.create_proxy();
+        tray::TrayIcon::spawn(move |action| {
+            let _ = tray_proxy.send_event(Message::Tray(action));
+        })
+    } else {
+        None
+    };
+
+    if silent && !smoke && !close_to_tray {
         // Visible on the taskbar but do not activate the desktop or hide it
         // from its owner. Clicking the icon restores the normal window.
         use windows_sys::Win32::UI::WindowsAndMessaging::{SW_SHOWMINNOACTIVE, ShowWindow};
@@ -227,6 +291,7 @@ fn window_with_startup(
         })?;
     let deadline = Instant::now() + Duration::from_secs(45);
     let mut ready = false;
+    let mut pinned = false;
     let mut frames = 0;
     let mut passed = false;
     events.run_return(|event, _, control| {
@@ -241,9 +306,43 @@ fn window_with_startup(
         }
         match event {
             Event::WindowEvent {
+                event: WindowEvent::Resized(_),
+                ..
+            } if ready => {
+                let _ = web.evaluate_script(&format!(
+                    "window.windowState&&window.windowState({{maximized:{},pinned:{}}})",
+                    window.is_maximized(),
+                    pinned
+                ));
+            }
+            Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 ..
-            } => *control = ControlFlow::Exit,
+            } => {
+                if !smoke && close_to_tray && _tray.is_some() {
+                    window.set_visible(false);
+                    let _ = tx.try_send(Command::Ui("details:off".into()));
+                } else {
+                    *control = ControlFlow::Exit;
+                }
+            }
+            Event::UserEvent(Message::Tray(action)) => match action {
+                tray::TrayAction::Show => {
+                    window.set_visible(true);
+                    window.set_minimized(false);
+                    use windows_sys::Win32::UI::WindowsAndMessaging::{
+                        IsIconic, SW_RESTORE, SetForegroundWindow, ShowWindow,
+                    };
+                    unsafe {
+                        let hwnd = window.hwnd() as _;
+                        if IsIconic(hwnd) != 0 {
+                            ShowWindow(hwnd, SW_RESTORE);
+                        }
+                        SetForegroundWindow(hwnd);
+                    }
+                }
+                tray::TrayAction::Quit => *control = ControlFlow::Exit,
+            },
             Event::UserEvent(Message::Ipc(msg)) => {
                 if msg.len() > 16384 {
                     return;
@@ -256,6 +355,54 @@ fn window_with_startup(
                         ready = true;
                         tx.try_send(Command::Ui("ready".into()))
                             .map_err(|e| e.to_string())
+                    }
+                    "theme:dark" | "theme:light" => {
+                        if !smoke {
+                            apply_titlebar_theme(window.hwnd() as isize, msg == "theme:dark");
+                        }
+                        Ok(())
+                    }
+                    "lang:en" | "lang:zh" => {
+                        if let Some(tray) = &_tray {
+                            tray.set_english(msg == "lang:en");
+                        }
+                        Ok(())
+                    }
+                    "win:drag" if !smoke => {
+                        let _ = window.drag_window();
+                        Ok(())
+                    }
+                    "win:min" if !smoke => {
+                        window.set_minimized(true);
+                        Ok(())
+                    }
+                    "win:max" if !smoke => {
+                        window.set_maximized(!window.is_maximized());
+                        let _ = web.evaluate_script(&format!(
+                            "window.windowState&&window.windowState({{maximized:{},pinned:{}}})",
+                            window.is_maximized(),
+                            pinned
+                        ));
+                        Ok(())
+                    }
+                    "win:pin" if !smoke => {
+                        pinned = !pinned;
+                        window.set_always_on_top(pinned);
+                        let _ = web.evaluate_script(&format!(
+                            "window.windowState&&window.windowState({{maximized:{},pinned:{}}})",
+                            window.is_maximized(),
+                            pinned
+                        ));
+                        Ok(())
+                    }
+                    "win:close" => {
+                        if !smoke && close_to_tray && _tray.is_some() {
+                            window.set_visible(false);
+                            let _ = tx.try_send(Command::Ui("details:off".into()));
+                        } else {
+                            *control = ControlFlow::Exit;
+                        }
+                        Ok(())
                     }
                     "startup:get" if !smoke => {
                         let _ = web.evaluate_script(&format!(
@@ -297,6 +444,12 @@ fn window_with_startup(
                                 .iter()
                                 .any(|p| s.starts_with(p)))) =>
                     {
+                        if let Some(raw) = s.strip_prefix("prefs:")
+                            && let Ok(v) = serde_json::from_str::<serde_json::Value>(raw)
+                            && let Some(flag) = v["close_to_tray"].as_bool()
+                        {
+                            close_to_tray = flag;
+                        }
                         tx.try_send(Command::Ui(msg))
                             .map_err(|_| "操作队列已满，请稍后重试".into())
                     }

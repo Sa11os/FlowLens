@@ -96,7 +96,13 @@ impl Endpoint {
 struct Preferences {
     bits: bool,
     theme: String,
+    lang: String,
     read: i64,
+    close_to_tray: bool,
+}
+
+pub fn close_to_tray(root: &std::path::Path) -> bool {
+    monitor::read::<Preferences>(&root.join("preferences.json")).is_some_and(|p| p.close_to_tray)
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -340,6 +346,7 @@ impl Desktop {
         v["prefs"] = json!(self.prefs);
         v["away"] = self.away.clone();
         v["mode"] = json!(self.endpoint.mode());
+        v["version"] = json!(env!("CARGO_PKG_VERSION"));
         v["legacy"] = json!(self.root.join("usage.sqlite3").is_file());
         if self.last_saved.elapsed().as_secs() >= 15 {
             self.checkpoint();
@@ -358,6 +365,10 @@ impl Desktop {
             ensure!(
                 matches!(prefs.theme.as_str(), "" | "auto" | "light" | "dark"),
                 "主题无效"
+            );
+            ensure!(
+                matches!(prefs.lang.as_str(), "" | "auto" | "zh" | "en"),
+                "语言无效"
             );
             prefs.bits = self.prefs.bits;
             monitor::save(&self.root.join("preferences.json"), &prefs)?;

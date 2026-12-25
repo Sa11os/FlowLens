@@ -126,14 +126,18 @@ function draw(){
   ctx.lineWidth=1;ctx.fillStyle=dim;
   for(let i=0;i<=4;i++){
     const n=max*i/4,lineY=Math.round(y(n))+.5;
-    ctx.setLineDash(i?[3,4]:[]);ctx.strokeStyle=color('line');ctx.beginPath();
+    ctx.setLineDash([]);ctx.strokeStyle=color('line');ctx.beginPath();
     ctx.moveTo(left,lineY);ctx.lineTo(right,lineY);ctx.stroke();
-    ctx.textAlign='right';ctx.fillText(n?format(n,realtime):'0',left-12,lineY);
+    ctx.textAlign='right';ctx.fillText(n?format(n,realtime):'0',left-10,lineY);
+  }
+  for(let i=1;i<6;i++){
+    const gx=Math.round(left+width*i/6)+.5;
+    ctx.strokeStyle=color('rule');ctx.beginPath();ctx.moveTo(gx,top);ctx.lineTo(gx,bottom);ctx.stroke();
   }
   ctx.setLineDash([]);
   for(const [px,name] of ticks){
     ctx.textAlign=px<left+24?'left':px>right-23?'right':'center';
-    ctx.fillText(name,px,h-11);
+    ctx.fillText(name,px,h-10);
   }
   if(realtime){
     const chunks=[];
@@ -143,18 +147,18 @@ function draw(){
     }
     for(const [key,stroke] of [['rx',blue],['tx',orange]]){
       const shade=ctx.createLinearGradient(0,top,0,bottom);
-      shade.addColorStop(0,stroke+'40');shade.addColorStop(1,stroke+'05');
+      shade.addColorStop(0,stroke+'34');shade.addColorStop(1,stroke+'04');
       for(const chunk of chunks){
         const line=new Path2D();
         for(const p of chunk)line.lineTo(p.x,y(p[key]));
-        ctx.strokeStyle=stroke;ctx.lineWidth=2;ctx.lineJoin='round';ctx.stroke(line);
+        ctx.strokeStyle=stroke;ctx.lineWidth=1.75;ctx.lineJoin='round';ctx.stroke(line);
         line.lineTo(chunk.at(-1).x,bottom);line.lineTo(chunk[0].x,bottom);line.closePath();
         ctx.fillStyle=shade;ctx.fill(line);
       }
       const p=values.at(-1);
       if(p){
-        ctx.fillStyle=stroke;ctx.beginPath();ctx.arc(p.x,y(p[key]),3.5,0,Math.PI*2);ctx.fill();
-        ctx.strokeStyle=color('paper');ctx.lineWidth=1.4;ctx.stroke();
+        ctx.fillStyle=stroke;ctx.beginPath();ctx.arc(p.x,y(p[key]),3,0,Math.PI*2);ctx.fill();
+        ctx.strokeStyle=color('bg');ctx.lineWidth=1.4;ctx.stroke();
       }
     }
   }else{
@@ -172,7 +176,7 @@ function draw(){
   }
   if(!values.length||(realtime&&values.at(-1).x-values[0].x<width*.15)){
     ctx.fillStyle=dim;ctx.textAlign='center';
-    const text=realtime?values.length?'已采集 '+values.length+' 个样本':'等待有效样本':activeReport?'该时段暂无采样记录':'正在读取用量';
+    const text=realtime?values.length?t('chart_samples',values.length):t('chart_wait'):activeReport?t('chart_empty'):t('chart_loading');
     ctx.fillText(text,left+width*.46,top+height*.38);
   }
   tip.hidden=true;
@@ -184,10 +188,10 @@ function draw(){
   ctx.beginPath();ctx.moveTo(pos,top);ctx.lineTo(pos,bottom);ctx.stroke();
   tip.hidden=false;
   const label=gap?clock(start+(pos-left)/width*(end-start)):near.name;
-  const coverage=!realtime&&!activeReport?.legacy?`<div>已采集　${duration(near.covered_ms)}</div>`:'';
-  tip.innerHTML=`<time>${esc(label)}</time>`+(gap||!near.present?'<div>暂无记录</div>':
-    `<div><b class="dot blue"></b>下载<span>${format(near.rx,realtime)}</span></div>
-     <div><b class="dot orange"></b>上传<span>${format(near.tx,realtime)}</span></div>${coverage}`);
+  const coverage=!realtime&&!activeReport?.legacy?`<div>${t('u_cov')}　${duration(near.covered_ms)}</div>`:'';
+  tip.innerHTML=`<time>${esc(label)}</time>`+(gap||!near.present?`<div>${t('no_record')}</div>`:
+    `<div><b class="dot blue"></b>${t('col_rx')}<span>${format(near.rx,realtime)}</span></div>
+     <div><b class="dot orange"></b>${t('col_tx')}<span>${format(near.tx,realtime)}</span></div>${coverage}`);
   tip.style.top=Math.max(2,Math.min(h-tip.offsetHeight-22,cursor.y-24))+'px';
   tip.style.left=(pos+tip.offsetWidth+18>w?pos-tip.offsetWidth-13:pos+13)+'px';
 }
