@@ -41,4 +41,24 @@ try {
     } finally { $archive.Dispose() }
     Write-Host "Verified $($members.Count) files in $zip"
     Get-FileHash -Algorithm SHA256 -LiteralPath $zip | Format-List
+
+    $isccCandidates = @(
+        (Get-Command iscc -ErrorAction SilentlyContinue | ForEach-Object { $_.Source }),
+        (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe'),
+        'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
+        'C:\Program Files\Inno Setup 6\ISCC.exe'
+    ) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) }
+    $iscc = $isccCandidates | Select-Object -First 1
+    $iss = Join-Path $PSScriptRoot 'FlowLens.iss'
+    if ($iscc -and (Test-Path -LiteralPath $iss -PathType Leaf)) {
+        $version = ((cargo metadata --offline --locked --no-deps --format-version 1 | ConvertFrom-Json).packages | Where-Object { $_.name -eq 'flowlens' } | Select-Object -First 1).version
+        & $iscc "/DAppVersion=$version" $iss
+        if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installer build failed.' }
+        $setupExe = Join-Path $root ("target\FlowLens-Setup-$version-x64.exe")
+        if (-not (Test-Path -LiteralPath $setupExe -PathType Leaf)) { throw "Expected installer not found: $setupExe" }
+        Write-Host "Built installer: $setupExe"
+        Get-FileHash -Algorithm SHA256 -LiteralPath $setupExe | Format-List
+    } else {
+        Write-Warning 'Inno Setup (ISCC.exe) not found; skipped .exe installer build.'
+    }
 } finally {Pop-Location}
