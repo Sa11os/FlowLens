@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本规范（SemVer），版本号以 `Cargo.toml` 为唯一真相源。
 
+## [0.6.1] - 2026-12-26
+
+### 修复
+- **修复 `tests/portable-icons` 独立回归测试在 GitHub Actions 中的编译失败**：为跨平台隔离测试包补充 `archive` 模块桩定义，确保 `cargo test --locked --manifest-path tests/portable-icons/Cargo.toml` 正常通过并顺利完成 CI 发布构建。
+
 ## [0.6.0] - 2026-12-26
 
 ### 新增
