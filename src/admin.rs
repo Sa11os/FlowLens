@@ -80,11 +80,25 @@ impl Action {
             Self::Manage(call) => {
                 match &call {
                     Call::Configure { settings } => {
-                        ensure!(settings.valid(), "监测参数超出范围");
+                        ensure!(settings.valid(), "监测参数或归档路径超出范围");
                         let r = &settings.retention;
+                        let a = &settings.archive;
+                        let archive_desc = if a.enabled {
+                            format!(
+                                "已启用（{} 个镜像目录）\n{}",
+                                a.targets.len(),
+                                a.targets
+                                    .iter()
+                                    .map(|p| format!("  · {p}"))
+                                    .collect::<Vec<_>>()
+                                    .join("\n")
+                            )
+                        } else {
+                            "未启用".to_owned()
+                        };
                         confirm(&format!(
-                            "保存后台监测设置？\n\n持续上传提醒　{} MiB/s\n分钟统计　{} 天\n小时统计　{} 天\n每日统计　{} 天\n事件　{} 天\n\n缩短保留期会清理过期数据。",
-                            settings.limit, r.minutes, r.hours, r.days, r.events
+                            "保存后台监测与归档设置？\n\n持续上传提醒　{} MiB/s\n分钟统计　{} 天\n小时统计　{} 天\n每日统计　{} 天\n事件　{} 天\n长期冷归档　{}\n\n缩短保留期会清理过期数据（已启用冷归档时会先确保镜像盘落盘校验通过）。",
+                            settings.limit, r.minutes, r.hours, r.days, r.events, archive_desc
                         ))?;
                     }
                     Call::Clear { from, to } => {
@@ -92,10 +106,16 @@ impl Action {
                             chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d")?;
                         }
                         confirm(&format!(
-                            "清除 {from} 至 {to} 的整机历史、网卡和应用统计及事件？\n\n此操作永久生效。"
+                            "清除 {from} 至 {to} 的本机热库历史、网卡和应用统计及事件？\n\n此操作永久生效（已封存的冷归档分片不受影响）。"
                         ))?;
                     }
                     Call::Backup => confirm("创建历史快照并替换上次手动备份？")?,
+                    Call::ArchiveSync => {
+                        confirm("立即扫描已完结自然月并同步归档镜像到全部归档目录？")?
+                    }
+                    Call::ArchiveVerify => confirm(
+                        "逐一校验所有在线归档目录中的分片 SHA-256 完整性，并从健康副本自动修复损坏分片？",
+                    )?,
                     _ => bail!("无效管理动作"),
                 }
                 target.request(call)?;

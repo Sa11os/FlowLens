@@ -34,10 +34,20 @@ impl Endpoint {
         matches!(self, Self::Service)
     }
     pub fn request(&self, call: Call) -> Result<Value> {
+        let timeout = match &call {
+            Call::Query { .. }
+            | Call::ArchiveSync
+            | Call::ArchiveVerify
+            | Call::Backup
+            | Call::Clear { .. } => Duration::from_secs(60),
+            _ => Duration::from_secs(5),
+        };
         let payload = serde_json::to_vec(&Envelope { v: VERSION, call })?;
         let response = match self {
-            Self::Service => pipe::request(&payload)?,
-            Self::Portable(dir) | Self::Smoke(dir) => pipe::request_dev(dir, &payload)?,
+            Self::Service => pipe::request_with_timeout(&payload, timeout)?,
+            Self::Portable(dir) | Self::Smoke(dir) => {
+                pipe::request_dev_with_timeout(dir, &payload, timeout)?
+            }
         };
         let mut obj: Value = serde_json::from_slice(&response)?;
         ensure!(obj["v"] == VERSION, "请将界面和后台更新到同一版本");
@@ -338,6 +348,7 @@ impl Desktop {
         self.settings = Some(Settings {
             limit: v["settings"]["limit"].as_u64().unwrap_or(5) as u32,
             retention: serde_json::from_value(v["retention"].clone())?,
+            archive: serde_json::from_value(v["archive"].clone()).unwrap_or_default(),
         });
         self.details.update(&mut v);
         if let Some(icons) = &mut self.icons {
@@ -377,9 +388,16 @@ impl Desktop {
             return Ok("");
         }
         if let Some(args) = msg.strip_prefix("settings:") {
-            let next = serde_json::from_str::<Settings>(args)?;
-            let bits = serde_json::from_str::<Preferences>(args)?.bits;
-            ensure!(next.valid(), "设置超出范围");
+            let raw: Value = serde_json::from_str(args)?;
+            let mut next = serde_json::from_value::<Settings>(raw.clone())?;
+            if raw.get("archive").is_none()
+                && let Some(current) = &self.settings
+            {
+                next.archive = current.archive.clone();
+            }
+            next.archive = next.archive.normalized();
+            let bits = serde_json::from_value::<Preferences>(raw)?.bits;
+            ensure!(next.valid(), "设置或归档路径超出范围");
             if self.settings.as_ref() != Some(&next) {
                 Action::Manage(Call::Configure { settings: next }).launch(&self.endpoint)?;
             }
@@ -389,6 +407,8 @@ impl Desktop {
         }
         let (action, message) = match msg {
             "backup" => (Action::Manage(Call::Backup), "手动备份已保存"),
+            "archive:sync" => (Action::Manage(Call::ArchiveSync), "冷归档同步已完成"),
+            "archive:verify" => (Action::Manage(Call::ArchiveVerify), "归档镜像校验已完成"),
             "restore" => (Action::Restore, "恢复完成，请启动采集服务"),
             "service:start" => (Action::Service(true), "已请求启动后台采集"),
             "service:stop" => (Action::Service(false), "已请求停止采集"),

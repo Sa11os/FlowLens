@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod admin;
 mod app_stats;
+mod archive;
 mod client;
 mod history;
 mod host;
@@ -119,6 +120,42 @@ fn user_dir() -> Result<PathBuf> {
         PathBuf::from(std::env::var_os("LOCALAPPDATA").context("缺少 LOCALAPPDATA")?)
             .join("FlowLens"),
     )
+}
+
+fn pick_archive_folder() -> Result<Option<String>> {
+    use windows::Win32::System::Com::{
+        CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+        CoTaskMemFree, CoUninitialize,
+    };
+    use windows::Win32::UI::Shell::{
+        FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog,
+        SIGDN_FILESYSPATH,
+    };
+    use windows::core::w;
+
+    unsafe {
+        let init = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let need_uninit = init.is_ok();
+        let result = (|| -> Result<Option<String>> {
+            let dialog: IFileOpenDialog =
+                CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+            let opts = dialog.GetOptions()?;
+            dialog.SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST)?;
+            dialog.SetTitle(w!("选择长期冷归档目录（建议选择机械盘子目录）"))?;
+            if dialog.Show(None).is_err() {
+                return Ok(None);
+            }
+            let item = dialog.GetResult()?;
+            let raw = item.GetDisplayName(SIGDN_FILESYSPATH)?;
+            let text = raw.to_string()?;
+            CoTaskMemFree(Some(raw.0.cast()));
+            Ok(Some(text))
+        })();
+        if need_uninit {
+            CoUninitialize();
+        }
+        result
+    }
 }
 
 fn main() -> Result<()> {
@@ -291,6 +328,7 @@ fn window_with_startup(
         )
     };
     let (tx, rx) = mpsc::sync_channel(32);
+    let pick_proxy_base = events.create_proxy();
     let proxy = events.create_proxy();
     let worker = std::thread::Builder::new()
         .name("desktop-client".into())
@@ -456,6 +494,18 @@ fn window_with_startup(
                     }
                     "monitor" if !smoke => protection::open_monitor(),
                     "firewall" if !smoke => protection::open_firewall(),
+                    "archive:pick" if !smoke => {
+                        let pick_proxy = pick_proxy_base.clone();
+                        std::thread::spawn(move || {
+                            if let Ok(Some(path)) = pick_archive_folder() {
+                                let _ = pick_proxy.send_event(Message::Script(format!(
+                                    "window.archiveFolderPicked&&window.archiveFolderPicked({})",
+                                    serde_json::json!(path)
+                                )));
+                            }
+                        });
+                        Ok(())
+                    }
                     s if smoke && s.starts_with("check:") => {
                         println!("{s}");
                         passed = s.starts_with("check:ok");
@@ -468,7 +518,12 @@ fn window_with_startup(
                         || (!smoke
                             && (matches!(
                                 s,
-                                "backup" | "restore" | "service:start" | "service:stop"
+                                "backup"
+                                    | "restore"
+                                    | "archive:sync"
+                                    | "archive:verify"
+                                    | "service:start"
+                                    | "service:stop"
                             ) || ["clear:", "rule:", "settings:", "export:"]
                                 .iter()
                                 .any(|p| s.starts_with(p)))) =>

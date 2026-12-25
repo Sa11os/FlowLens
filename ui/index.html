@@ -286,14 +286,57 @@
         <div class="pref-group" id="sec-data">
           <h2 class="pref-group-title" data-i18n="pref_data">数据与历史</h2>
           <article>
-            <div class="heading"><h2 data-i18n="ret_title">历史保留期</h2><span class="muted" data-i18n="ret_unit">单位为天 · 缩短保留期将清理超期记录</span></div>
+            <div class="heading"><h2 data-i18n="ret_title">本机热库保留期</h2><span class="muted" data-i18n="ret_unit">单位为天 · 支持 1 至 36500 天（100 年）</span></div>
             <div id="retention"></div>
             <div class="footer"><button id="saveRetention" class="primary" data-i18n="save_ret">保存保留期</button></div>
+          </article>
+          <article id="archiveCard">
+            <div class="heading">
+              <div class="perf-title-group">
+                <h2 data-i18n="arc_title">长期冷归档（多盘镜像 RAID-1）</h2>
+                <span id="archiveBadge" class="pill" hidden></span>
+              </div>
+              <span class="muted" id="archiveMetaSummary"></span>
+            </div>
+            <div class="archive-body">
+              <div class="archive-opt">
+                <div class="setting-info"><strong data-i18n="arc_enable">启用按月全量冷归档</strong><small data-i18n="arc_enable_desc">将已完结自然月的全量明细（分钟/小时/日/远端 IP/事件）封存为紧凑只读 SQLite 分片并镜像到下方机械盘目录，查询历史时自动按需加载</small></div>
+                <input type="checkbox" id="archiveEnabled">
+              </div>
+              <div class="archive-opt">
+                <div class="setting-info"><strong data-i18n="arc_daily_hot">日汇总常驻 SSD 热库</strong><small data-i18n="arc_daily_hot_desc">长期保留每日汇总在热库中，查看数十年跨度的总览曲线秒开，仅深入查小时/分钟明细或旧事件时才唤醒机械盘</small></div>
+                <input type="checkbox" id="archiveKeepDailyHot" checked>
+              </div>
+              <div class="archive-opt">
+                <div class="setting-info"><strong data-i18n="arc_all_mirrors">全部镜像盘校验落盘后才清理热库</strong><small data-i18n="arc_all_mirrors_desc">任意归档盘离线或尚未补齐镜像时自动暂停裁剪热库，上线补齐后再释放 SSD 空间</small></div>
+                <input type="checkbox" id="archiveRequireAll" checked>
+              </div>
+              <div class="archive-opt">
+                <div class="setting-info"><strong data-i18n="arc_logs">同步归档诊断日志</strong><small data-i18n="arc_logs_desc">本地滚动诊断日志过期删除前自动镜像到归档目录的 logs 子目录</small></div>
+                <input type="checkbox" id="archiveLogs" checked>
+              </div>
+              <div class="archive-targets-head">
+                <strong data-i18n="arc_targets">归档镜像路径（支持 1～8 个本机磁盘目录）</strong>
+              </div>
+              <div id="archiveTargets" class="archive-targets"></div>
+              <div class="archive-add">
+                <input id="archivePathInput" type="text" data-i18n-ph="arc_path_ph" placeholder="输入或选择机械盘子目录，例如 D:\FlowLensArchive" autocomplete="off">
+                <button class="outline" id="archivePick" type="button" data-i18n="arc_pick">选择目录</button>
+                <button class="outline" id="archiveAdd" type="button" data-i18n="arc_add">添加路径</button>
+              </div>
+              <div id="archiveWarning" class="warning" role="alert" hidden></div>
+              <div id="archiveStatusLine" class="pref-note" role="status"></div>
+            </div>
+            <div class="footer">
+              <button class="outline" id="archiveVerify" data-i18n="arc_verify">校验并修复镜像</button>
+              <button class="outline" id="archiveSync" data-i18n="arc_sync">立即归档同步</button>
+              <button class="primary" id="saveArchive" data-i18n="arc_save">保存归档设置</button>
+            </div>
           </article>
           <article>
             <div class="heading"><h2 data-i18n="storage_title">本机存储与维护</h2></div>
             <dl id="storage"></dl>
-            <div class="footnote" data-i18n="storage_note">整机记录只保存计数、应用名、远端 IP、网卡标识与事件。清理仅允许已结束的自然日。</div>
+            <div class="footnote" data-i18n="storage_note">整机记录只保存计数、应用名、远端 IP、网卡标识与事件。清理仅作用于本机热库中已结束的自然日，不影响已封存的冷归档分片。</div>
             <div class="footer">
               <button class="outline" id="backup" data-i18n="btn_backup">立即备份</button>
               <button class="outline" id="restore" data-i18n="btn_restore">恢复备份</button>
@@ -322,7 +365,7 @@
             <div class="heading">
               <div class="perf-title-group">
                 <h2 data-i18n="upd_title">GitHub 版本检查与下载</h2>
-                <span id="updateCurrentVer" class="pill accent-pill mono">v0.5.1</span>
+                <span id="updateCurrentVer" class="pill accent-pill mono">v0.6.0</span>
                 <span id="updateBadge" class="pill" hidden></span>
               </div>
               <div class="controls">
@@ -358,7 +401,7 @@
 
 <footer class="statusbar" aria-label="状态栏">
   <div class="status-left">
-    <button id="sbVersion" class="sb-ver mono" data-i18n-title="upd_sb_title" title="点击检查更新"><span id="sbVersionText">v0.5.1</span><b id="sbUpdateDot" class="sb-ver-dot" hidden></b></button>
+    <button id="sbVersion" class="sb-ver mono" data-i18n-title="upd_sb_title" title="点击检查更新"><span id="sbVersionText">v0.6.0</span><b id="sbUpdateDot" class="sb-ver-dot" hidden></b></button>
     <span class="sep"></span>
     <span id="sbApps">应用 0</span>
     <span id="sbHosts">远端 IP 0</span>

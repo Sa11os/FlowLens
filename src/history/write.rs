@@ -6,6 +6,16 @@ use std::collections::HashMap;
 // the first commit, while expired rows are still being physically removed.
 const CHUNK: usize = 4096;
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PrunePolicy {
+    /// When `Some(day)`, never prune any day `>= day` (strict RAID-1 archive safety guard).
+    pub archive_guard_day: Option<i64>,
+    /// Keep daily rollups (`step = DAY`) permanently resident in the hot DB.
+    pub keep_daily_hot: bool,
+    /// Skip the 100k hard event truncation cap while cold archiving is active.
+    pub archive_active: bool,
+}
+
 pub(super) fn discard_unused_names(db: &Connection) -> Result<()> {
     db.execute(
         "DELETE FROM names WHERE NOT EXISTS(SELECT 1 FROM counters WHERE dim=names.id)",
@@ -14,17 +24,26 @@ pub(super) fn discard_unused_names(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-fn prune(db: &Connection, day: i64, keep: &Retention) -> Result<bool> {
-    let cutoff = |days: u32| day - (i64::from(days) - 1) * DAY;
+fn prune(db: &Connection, day: i64, keep: &Retention, policy: &PrunePolicy) -> Result<bool> {
+    let bounded = |days: u32| {
+        let raw = day - (i64::from(days) - 1) * DAY;
+        match policy.archive_guard_day {
+            Some(guard) => raw.min(guard),
+            None => raw,
+        }
+    };
+    let min_cut = bounded(keep.minutes);
+    let hour_cut = bounded(keep.hours);
+    let daily_cut = if policy.archive_active && policy.keep_daily_hot {
+        0
+    } else {
+        bounded(keep.days)
+    };
+    let event_cut = bounded(keep.events);
     db.execute(
         "UPDATE state SET min_day=max(min_day,?1), hour_day=max(hour_day,?2),
              daily_day=max(daily_day,?3), event_day=max(event_day,?4)",
-        [
-            cutoff(keep.minutes),
-            cutoff(keep.hours),
-            cutoff(keep.days),
-            cutoff(keep.events),
-        ],
+        [min_cut, hour_cut, daily_cut, event_cut],
     )?;
     let floors: [i64; 4] = db.query_row(
         "SELECT min_day,hour_day,daily_day,event_day FROM state",
@@ -33,6 +52,9 @@ fn prune(db: &Connection, day: i64, keep: &Retention) -> Result<bool> {
     )?;
     let mut pending = false;
     for (step, floor) in [(MINUTE, floors[0]), (HOUR, floors[1]), (DAY, floors[2])] {
+        if floor <= 0 {
+            continue;
+        }
         for sql in [
             "DELETE FROM counters WHERE (step,day,at,off,dim) IN (
                 SELECT step,day,at,off,dim FROM counters WHERE step=?1 AND day<?2 LIMIT ?3)",
@@ -42,11 +64,13 @@ fn prune(db: &Connection, day: i64, keep: &Retention) -> Result<bool> {
             pending |= db.execute(sql, params![step, floor, CHUNK as i64])? == CHUNK;
         }
     }
-    pending |= db.execute(
-        "DELETE FROM events WHERE id IN (
-        SELECT id FROM events WHERE day<?1 LIMIT ?2)",
-        params![floors[3], CHUNK as i64],
-    )? == CHUNK;
+    if floors[3] > 0 {
+        pending |= db.execute(
+            "DELETE FROM events WHERE id IN (
+            SELECT id FROM events WHERE day<?1 LIMIT ?2)",
+            params![floors[3], CHUNK as i64],
+        )? == CHUNK;
+    }
     if !pending {
         discard_unused_names(db)?;
     }
@@ -224,7 +248,17 @@ fn add_sample(db: &Connection, sample: &Sample, day: i64) -> Result<()> {
 }
 
 impl History {
+    #[cfg(test)]
     pub fn write(&mut self, rows: &[Sample], retention: &Retention) -> Result<()> {
+        self.write_with_policy(rows, retention, &PrunePolicy::default())
+    }
+
+    pub fn write_with_policy(
+        &mut self,
+        rows: &[Sample],
+        retention: &Retention,
+        policy: &PrunePolicy,
+    ) -> Result<()> {
         ensure!(retention.valid(), "请检查数据保留天数");
         if rows.is_empty() {
             return Ok(());
@@ -264,7 +298,7 @@ impl History {
             add_sample(&tx, row, day)?;
             changed_events |= write_events(&tx, row, day)?;
         }
-        if changed_events {
+        if changed_events && !policy.archive_active {
             tx.execute(
                 "DELETE FROM events WHERE id < (
                 SELECT id FROM events ORDER BY id DESC LIMIT 1 OFFSET 99999)",
@@ -274,12 +308,41 @@ impl History {
         let needs_prune = self
             .pruned
             .as_ref()
-            .is_none_or(|(day, keep)| *day != newest || keep != retention);
-        let pending = needs_prune && prune(&tx, newest, retention)?;
+            .is_none_or(|(day, keep, pol)| *day != newest || keep != retention || pol != policy);
+        let pending = needs_prune && prune(&tx, newest, retention, policy)?;
         tx.commit()?;
         if needs_prune {
-            self.pruned = (!pending).then(|| (newest, retention.clone()));
+            self.pruned = (!pending).then(|| (newest, retention.clone(), policy.clone()));
+            if !pending {
+                let _ = self.reclaim_space();
+            }
         }
         Ok(())
+    }
+
+    /// Run a chunk of retention pruning immediately (e.g., right after cold mirroring unlocks
+    /// a newly completed month) even if no new sample batch arrived in this cycle.
+    pub fn apply_prune(
+        &mut self,
+        today_day: i64,
+        retention: &Retention,
+        policy: &PrunePolicy,
+    ) -> Result<bool> {
+        ensure!(retention.valid(), "请检查数据保留天数");
+        let needs_prune = self
+            .pruned
+            .as_ref()
+            .is_none_or(|(day, keep, pol)| *day != today_day || keep != retention || pol != policy);
+        if !needs_prune {
+            return Ok(false);
+        }
+        let tx = self.db.transaction()?;
+        let pending = prune(&tx, today_day, retention, policy)?;
+        tx.commit()?;
+        self.pruned = (!pending).then(|| (today_day, retention.clone(), policy.clone()));
+        if !pending {
+            let _ = self.reclaim_space();
+        }
+        Ok(pending)
     }
 }

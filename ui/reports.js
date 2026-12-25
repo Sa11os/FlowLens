@@ -83,7 +83,7 @@ function renderHome(){
   menu.value=old;
   $('updated').textContent=data.saved?'已保存至 '+clock(data.saved):'等待首次保存';
   $('gapHint').hidden=true;
-  $('homeInfo').textContent=home?.error||(!result?'正在读取历史':dates(q)+' · '+({minute:'分钟',hour:'小时',day:'日'}[result.granularity])+'汇总');
+  $('homeInfo').textContent=home?.error||(!result?'正在读取历史':dates(q)+' · '+({minute:t('unit_minute'),hour:t('unit_hour'),day:t('unit_day'),month:t('unit_month')}[result.granularity]||t('unit_day'))+'汇总'+(result.cold?' · '+t('arc_cold_tag',result.cold_shards):''));
   for(const [id,value] of [['homeRx',result?.total.rx],['homeTx',result?.total.tx],['homeTotal',result?total(result.total):null]])
     $(id).innerHTML=format(value,false,true);
   $('homeCovered').innerHTML=result?duration(result.covered_ms,true):'—';
@@ -184,7 +184,7 @@ function loadUsage(quiet=false){
   const q={...when,legacy,adapter,kind:legacy?'usage':usageKind,offset:usagePage*100,filter:adapter?'':$('appSearch').value.trim()};
   if(!quiet){
     clearCursor();
-    $('historyScope').textContent='正在读取用量';
+    $('historyScope').textContent=data?.archive?.enabled?t('arc_loading_cold'):'正在读取用量';
     $('export').disabled=true;
     warning($('reportWarning'),'');
   }
@@ -209,8 +209,8 @@ function renderUsage(result,q){
   $('sent').innerHTML=format(result.total.tx,false,true);
   $('covered').innerHTML=old?'—':duration(result.covered_ms,true);
   $('covered').title=old?'旧版记录缺少采集时长':duration(result.covered_ms);
-  const unit={minute:'分钟',hour:'小时',day:'日'}[result.granularity];
-  $('historyScope').textContent=(old?'旧版独立记录':'已保存记录')+' · 按'+unit+'汇总'+(q.start_ms?' · 按可用精度取整':'');
+  const unit={minute:t('unit_minute'),hour:t('unit_hour'),day:t('unit_day'),month:t('unit_month')}[result.granularity]||t('unit_day');
+  $('historyScope').textContent=(old?'旧版独立记录':'已保存记录')+' · 按'+unit+'汇总'+(q.start_ms?' · 按可用精度取整':'')+(result.cold?' · '+t('arc_cold_tag',result.cold_shards):'');
   $('export').disabled=!result.buckets.length;
   $('zoomHint').hidden=Boolean(zoom);
   $('resetRange').hidden=!zoom;
@@ -245,9 +245,15 @@ function setDays(button){
     $('from').focus();
   }
 }
+function monthEndDay(ym){
+  const [y,m]=ym.split('-').map(Number);
+  return ymd(new Date(y,m,0));
+}
 function selectInterval(a,b){
   if(!displayedQuery||pending.has('usage'))return;
-  if(report.granularity==='day'){
+  if(report.granularity==='month'){
+    zoom={from:a.label+'-01',to:monthEndDay(b.label)};
+  }else if(report.granularity==='day'){
     zoom={from:a.label,to:b.label};
   }else{
     zoom=timed(a.at,b.end);
@@ -265,7 +271,7 @@ $('query').onclick=()=>{
   if(!$('from').reportValidity()||!$('to').reportValidity())return;
   const from=+new Date($('from').value),to=+new Date($('to').value);
   if(!(from>0&&to>from))return toast('结束时间应晚于起始时间');
-  if(to-from>1096*86400000)return toast('请选择 1095 天以内的时间段');
+  if(to-from>36501*86400000)return toast('请选择 36500 天（100 年）以内的时间段');
   zoom=null;usagePage=0;
   custom=timed(from,to);
   loadUsage();
@@ -315,10 +321,10 @@ $('events').onclick=e=>{
   $('source').value='current';
   $('histAdapter').value='';
   $('appSearch').value='';
-  // Older records may only support whole-day queries.
+  // Older records still support minute-level zoom when cold archiving is enabled.
   const age=Math.round((Date.parse(dayAt(data.at))-Date.parse(dayAt(at)))/86400000);
   const center=Math.floor(at/60000)*60000;
-  const when=age<data.retention.minutes?timed(center-15*60000,center+16*60000):{from:dayAt(at),to:dayAt(at)};
+  const when=(age<data.retention.minutes||data?.archive?.enabled)?timed(center-15*60000,center+16*60000):{from:dayAt(at),to:dayAt(at)};
   days=0;custom=when;zoom=null;usagePage=0;
   pick('period',document.querySelector('[data-days="0"]'));
   $('dateRange').hidden=false;
@@ -342,7 +348,7 @@ $('eventPeriod').onchange=()=>{
 $('eventQuery').onclick=()=>{
   if(!$('eventFrom').reportValidity()||!$('eventTo').reportValidity())return;
   const from=$('eventFrom').value,to=$('eventTo').value;
-  if(from>to||Date.parse(to)-Date.parse(from)>=1095*86400000)return toast('请选择 1 至 1095 天的事件范围');
+  if(from>to||Date.parse(to)-Date.parse(from)>=36500*86400000)return toast('请选择 1 至 36500 天的事件范围');
   eventCustom={from,to};
   eventPage=0;loadEvents();
 };
@@ -364,7 +370,7 @@ function buildRetentionInputs(){
   for(const k of keepKeys){const el=$('keep-'+k);if(el)saved[k]=el.value;}
   $('retention').innerHTML=keepKeys.map(key=>`<div class="line">
     <label for="keep-${key}">${esc(t('keep_'+key))}</label>
-    <input type="number" min="1" max="3650" step="1" id="keep-${key}" required>
+    <input type="number" min="1" max="36500" step="1" id="keep-${key}" required>
   </div>`).join('');
   for(const k of keepKeys){if(saved[k])$('keep-'+k).value=saved[k];}
 }
@@ -423,7 +429,115 @@ function diagnostics(){
   $('serviceNote').textContent=connection==='stopped'?'流量统计已暂停。启动服务可继续采集，也可以先恢复最近一次手工备份。':
     data?.mode==='portable'?'开发后台在关窗后继续采集，重启后需手动打开。安装系统服务可随 Windows 自动启动。':
     connected?'关窗或注销后继续统计整机流量。停止采集会产生历史缺口。':'界面将自动重试连接。请核对服务及本机查看权限。';
-  for(const id of ['backup','purge','save','saveRetention'])$(id).disabled=!connected;
+  for(const id of ['backup','purge','save','saveRetention','saveArchive','archiveSync','archiveVerify']){
+    if($(id))$(id).disabled=!connected;
+  }
+  renderArchive();
+}
+let archiveDraft={enabled:false,targets:[],keep_daily_hot:true,require_all_mirrors:true,archive_logs:true};
+let archiveDirty=false;
+function normalizeArchivePath(raw){
+  let s=String(raw||'').trim().replace(/\//g,'\\');
+  while(s.length>3&&s.endsWith('\\'))s=s.slice(0,-1);
+  return s;
+}
+function renderArchive(){
+  if(!$('archiveCard'))return;
+  const st=data?.archive_status||{};
+  const cfg=archiveDirty?archiveDraft:(data?.archive||archiveDraft);
+  if($('archiveEnabled'))$('archiveEnabled').checked=Boolean(cfg.enabled);
+  if($('archiveKeepDailyHot'))$('archiveKeepDailyHot').checked=cfg.keep_daily_hot!==false;
+  if($('archiveRequireAll'))$('archiveRequireAll').checked=cfg.require_all_mirrors!==false;
+  if($('archiveLogs'))$('archiveLogs').checked=cfg.archive_logs!==false;
+
+  const badge=$('archiveBadge');
+  badge.hidden=false;
+  if(st.syncing){
+    badge.className='pill accent-pill';badge.textContent=t('arc_badge_syncing');
+  }else if(st.prune_paused){
+    badge.className='pill warn-pill';badge.textContent=t('arc_badge_paused');
+  }else if(cfg.enabled){
+    badge.className='pill good-pill';badge.textContent=t('arc_badge_on');
+  }else{
+    badge.className='pill';badge.textContent=t('arc_badge_off');
+  }
+
+  $('archiveMetaSummary').textContent=st.shard_count||st.log_count
+    ?t('arc_shards_meta',st.shard_count||0,st.log_count||0,format(st.total_bytes||0))
+    :'';
+
+  const statusMap=new Map((st.targets||[]).map(x=>[normalizeArchivePath(x.path).toLowerCase(),x]));
+  const targets=cfg.targets||[];
+  const listEl=$('archiveTargets');
+  if(!targets.length){
+    ink(listEl,empty(t('arc_empty')));
+  }else{
+    ink(listEl,targets.map((p,i)=>{
+      const info=statusMap.get(normalizeArchivePath(p).toLowerCase());
+      let pill=`<span class="pill">${esc(t('arc_pending_save'))}</span>`;
+      let extra='';
+      if(info){
+        pill=info.online
+          ?`<span class="pill good-pill">${esc(t('arc_online'))}</span>`
+          :`<span class="pill warn-pill">${esc(t('arc_offline'))}</span>`;
+        const parts=[`${info.shard_count||0} 分片`,format(info.total_bytes||0)];
+        if(info.missing_shards>0)parts.push(t('arc_missing',info.missing_shards));
+        if(info.error)parts.push(info.error);
+        extra=`<span>${esc(parts.join(' · '))}</span>`;
+      }
+      return `<div class="archive-target">
+        <div class="archive-target-info">
+          <span class="archive-target-path">${esc(p)}</span>
+          <div class="archive-target-meta">${pill}${extra}</div>
+        </div>
+        <button class="outline" type="button" data-arc-remove="${i}">${esc(t('arc_remove'))}</button>
+      </div>`;
+    }).join(''));
+  }
+
+  warning($('archiveWarning'),st.prune_pause_reason||st.error||'');
+  const notes=[];
+  if(st.oldest_month&&st.newest_month)notes.push(`已归档区间 ${st.oldest_month} 至 ${st.newest_month}`);
+  if(st.last_sync_at)notes.push(`上次同步 ${stamp(st.last_sync_at)}`);
+  if(st.last_verify_at)notes.push(`上次校验 ${stamp(st.last_verify_at)}`);
+  if(st.last_message)notes.push(st.last_message);
+  $('archiveStatusLine').textContent=notes.join(' · ');
+
+  const hasSavedTargets=Boolean(data?.archive?.enabled&&(data?.archive?.targets||[]).length);
+  if($('archiveSync'))$('archiveSync').disabled=!connected||!hasSavedTargets||Boolean(st.syncing);
+  if($('archiveVerify'))$('archiveVerify').disabled=!connected||!hasSavedTargets||Boolean(st.syncing);
+}
+function addArchivePath(raw){
+  const clean=normalizeArchivePath(raw);
+  if(!clean)return toast('请输入归档目录路径');
+  if(!/^[A-Za-z]:\\.+/.test(clean))return toast('请使用带盘符的本机子目录路径（例如 D:\\FlowLensArchive）');
+  if(archiveDraft.targets.some(p=>normalizeArchivePath(p).toLowerCase()===clean.toLowerCase()))return toast('该归档路径已存在');
+  if(archiveDraft.targets.length>=8)return toast('最多支持配置 8 个归档镜像路径');
+  archiveDraft.targets=[...archiveDraft.targets,clean];
+  archiveDirty=true;
+  if($('archivePathInput'))$('archivePathInput').value='';
+  renderArchive();
+}
+window.archiveFolderPicked=path=>{
+  if(path)addArchivePath(path);
+};
+if($('archivePick'))$('archivePick').onclick=()=>post('archive:pick');
+if($('archiveAdd'))$('archiveAdd').onclick=()=>addArchivePath($('archivePathInput')?.value);
+if($('archivePathInput'))$('archivePathInput').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();addArchivePath($('archivePathInput').value);}};
+if($('archiveTargets'))$('archiveTargets').onclick=e=>{
+  const btn=e.target.closest('[data-arc-remove]');
+  if(!btn)return;
+  const idx=Number(btn.dataset.arcRemove);
+  archiveDraft.targets=archiveDraft.targets.filter((_,i)=>i!==idx);
+  archiveDirty=true;
+  renderArchive();
+};
+for(const [id,key] of [['archiveEnabled','enabled'],['archiveKeepDailyHot','keep_daily_hot'],['archiveRequireAll','require_all_mirrors'],['archiveLogs','archive_logs']]){
+  if($(id))$(id).onchange=()=>{
+    archiveDraft[key]=$(id).checked;
+    archiveDirty=true;
+    renderArchive();
+  };
 }
 function syncSettings(first,reconnect){
   if(first){
@@ -442,6 +556,16 @@ function syncSettings(first,reconnect){
     $('limit').value=data.settings.limit;
     for(const k of keepKeys)$('keep-'+k).value=data.retention[k];
   }
+  if((reconnect||!archiveDirty)&&data.archive){
+    archiveDraft={
+      enabled:Boolean(data.archive.enabled),
+      targets:[...(data.archive.targets||[])],
+      keep_daily_hot:data.archive.keep_daily_hot!==false,
+      require_all_mirrors:data.archive.require_all_mirrors!==false,
+      archive_logs:data.archive.archive_logs!==false
+    };
+    archiveDirty=false;
+  }
   $('source').querySelector('[value=legacy]').disabled=!data.legacy;
   if(!data.legacy)$('source').value='current';
 }
@@ -455,10 +579,17 @@ function confirmAction(title,text,action,dates=false){
   };
   $('confirm').showModal();
 }
-function saveSettings(limit,bits,retention){
+function saveSettings(limit,bits,retention,archive=data?.archive){
   if(!connected)return toast('请先连接采集服务');
-  request('settings',{limit,bits,retention});
+  request('settings',{limit,bits,retention,archive});
 }
+if($('saveArchive'))$('saveArchive').onclick=()=>{
+  if(archiveDraft.enabled&&!archiveDraft.targets.length)return toast('启用冷归档前请至少添加 1 个本机机械盘目录');
+  archiveDirty=false;
+  saveSettings(data.settings.limit,bits,data.retention,archiveDraft);
+};
+if($('archiveSync'))$('archiveSync').onclick=()=>post('archive:sync');
+if($('archiveVerify'))$('archiveVerify').onclick=()=>post('archive:verify');
 $('liveUnit').onchange=()=>{
   if(!connected)return;
   bits=$('liveUnit').value==='bits';

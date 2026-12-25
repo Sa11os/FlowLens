@@ -324,7 +324,7 @@ fn isolated_legacy_read_and_bounded_input() -> Result<()> {
     assert_eq!(r["granularity"], "hour");
     assert_eq!(r["apps"][0]["rx"], 8);
     assert_eq!(r["total"]["tx"], 9);
-    assert!(legacy(&path, &span("2021-01-01", "2025-01-02")).is_err());
+    assert!(legacy(&path, &span("1920-01-01", "2025-01-02")).is_err());
     assert!(History::open(&path).is_err());
     assert_eq!(before, fs::read(&path)?);
     Ok(())

@@ -22,6 +22,7 @@ const WORKERS: usize = 4;
 const REQUEST_MAX: usize = 16 * 1024;
 const RESPONSE_MAX: usize = 8 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(5);
+const SERVER_TIMEOUT: Duration = Duration::from_secs(60);
 type Handler = Arc<dyn Fn(Vec<u8>, bool) -> Vec<u8> + Send + Sync>;
 
 struct Endpoint {
@@ -72,7 +73,7 @@ impl Drop for Server {
 }
 
 fn respond(stream: &Stream<'_>, endpoint: &Endpoint, handler: &Handler) -> Result<()> {
-    let deadline = Instant::now() + TIMEOUT;
+    let deadline = Instant::now() + SERVER_TIMEOUT;
     let body = stream.receive(REQUEST_MAX, deadline)?;
     let elevated = security::authorize_client(stream.pipe.as_raw_handle(), endpoint)?;
     let reply = handler(body, elevated);
@@ -128,9 +129,9 @@ pub fn serve_dev(dir: &Path, handler: Handler) -> Result<Server> {
     bind(Endpoint::development(dir)?, handler)
 }
 
-fn exchange(endpoint: &Endpoint, payload: &[u8]) -> Result<Vec<u8>> {
+fn exchange(endpoint: &Endpoint, payload: &[u8], timeout: Duration) -> Result<Vec<u8>> {
     ensure!(payload.len() <= REQUEST_MAX, "请求上限为 16 KiB");
-    let deadline = Instant::now() + TIMEOUT;
+    let deadline = Instant::now() + timeout;
     let handle = transport::connect(endpoint, deadline)?;
     let stream = Stream {
         pipe: &handle,
@@ -142,12 +143,22 @@ fn exchange(endpoint: &Endpoint, payload: &[u8]) -> Result<Vec<u8>> {
     Ok(result)
 }
 
+#[allow(dead_code)]
 pub fn request(payload: &[u8]) -> Result<Vec<u8>> {
-    exchange(&Endpoint::production(String::new()), payload)
+    request_with_timeout(payload, TIMEOUT)
 }
 
+pub fn request_with_timeout(payload: &[u8], timeout: Duration) -> Result<Vec<u8>> {
+    exchange(&Endpoint::production(String::new()), payload, timeout)
+}
+
+#[cfg(test)]
 pub fn request_dev(dir: &Path, payload: &[u8]) -> Result<Vec<u8>> {
-    exchange(&Endpoint::development(dir)?, payload)
+    request_dev_with_timeout(dir, payload, TIMEOUT)
+}
+
+pub fn request_dev_with_timeout(dir: &Path, payload: &[u8], timeout: Duration) -> Result<Vec<u8>> {
+    exchange(&Endpoint::development(dir)?, payload, timeout)
 }
 
 #[cfg(test)]

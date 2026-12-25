@@ -2,6 +2,7 @@
 //! immutable snapshots. SQLite, firewall COM and slow clients have independent workers.
 use crate::{
     app_stats::AppStats,
+    archive::ArchiveConfig,
     history::{self, Query, Retention, Sample},
     host, network, pipe,
     protection::{self, Profile},
@@ -32,18 +33,21 @@ pub struct Settings {
     pub limit: u32,
     #[serde(default)]
     pub retention: Retention,
+    #[serde(default)]
+    pub archive: ArchiveConfig,
 }
 impl Default for Settings {
     fn default() -> Self {
         Self {
             limit: 5,
             retention: Retention::default(),
+            archive: ArchiveConfig::default(),
         }
     }
 }
 impl Settings {
     pub fn valid(&self) -> bool {
-        self.limit <= 10000 && self.retention.valid()
+        self.limit <= 10000 && self.retention.valid() && self.archive.valid()
     }
 }
 
@@ -64,6 +68,8 @@ pub enum Call {
     Query { query: Query },
     Configure { settings: Settings },
     Backup,
+    ArchiveSync,
+    ArchiveVerify,
     Clear { from: String, to: String },
     RuleEvent { name: String, block: bool },
     Stop,
@@ -191,6 +197,8 @@ impl Hub {
         let settings = self.config.lock().unwrap().clone();
         value["settings"] = json!({"limit":settings.limit});
         value["retention"] = json!(settings.retention);
+        value["archive"] = json!(settings.archive);
+        value["archive_status"] = json!(self.writer.archive_status());
         Ok(value)
     }
     fn handle(&self, request: Envelope, elevated: bool) -> Result<Value> {
@@ -206,14 +214,31 @@ impl Hub {
         }
         match call {
             Call::Snapshot { instance, after } => return self.snapshot(&instance, after),
-            Call::Query { query } => return history::query(&self.dir.join(DATABASE), &query),
-            Call::Configure { settings } => {
-                ensure!(settings.valid(), "监测参数超出范围");
+            Call::Query { query } => {
+                let archive_cfg = self.config.lock().unwrap().archive.clone();
+                return history::query_with_archive(
+                    &self.dir.join(DATABASE),
+                    &archive_cfg,
+                    &self.dir,
+                    &query,
+                );
+            }
+            Call::Configure { mut settings } => {
+                settings.archive = settings.archive.normalized();
+                ensure!(settings.valid(), "监测参数或归档路径超出范围");
                 let mut config = self.config.lock().unwrap();
                 save(&self.dir.join("monitor.json"), &settings)?;
                 *config = settings;
+                drop(config);
+                self.writer.notify_config_changed();
             }
             Call::Backup => self.writer.maintain(None)?,
+            Call::ArchiveSync => {
+                return Ok(serde_json::to_value(self.writer.archive_sync()?)?);
+            }
+            Call::ArchiveVerify => {
+                return Ok(serde_json::to_value(self.writer.archive_verify()?)?);
+            }
             Call::Clear { from, to } => {
                 self.writer.maintain(Some((from, to)))?;
             }

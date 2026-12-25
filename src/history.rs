@@ -24,13 +24,15 @@ mod tests;
 mod write;
 
 pub use archive::{backup, damaged, restore, snapshot_legacy};
-pub use read::{last_at, legacy, query, recent, seen, today};
+pub use read::{last_at, legacy, query, query_with_archive, recent, seen, today};
+pub use write::PrunePolicy;
 
 const MINUTE: i64 = 60;
 const HOUR: i64 = 3600;
 const DAY: i64 = 86400;
 const APP_ID: i32 = 0x464C4E53; // FLNS
 const SCHEMA: i32 = 1;
+pub const MAX_RETENTION_DAYS: u32 = 36_500;
 
 #[derive(Clone, Default)]
 pub struct Sample {
@@ -74,8 +76,8 @@ impl Retention {
         1 <= self.minutes
             && self.minutes <= self.hours
             && self.hours <= self.days
-            && self.days <= 3650
-            && (1..=3650).contains(&self.events)
+            && self.days <= MAX_RETENTION_DAYS
+            && (1..=MAX_RETENTION_DAYS).contains(&self.events)
     }
 }
 
@@ -156,7 +158,7 @@ fn reader(path: &Path) -> Result<Connection> {
 pub struct History {
     db: Connection,
     // Retention work is chunked across commits when substantial data expires.
-    pruned: Option<(i64, Retention)>,
+    pruned: Option<(i64, Retention, PrunePolicy)>,
 }
 
 impl History {
@@ -183,6 +185,11 @@ impl History {
         if !empty {
             require_schema(&db)?;
         }
+        if empty {
+            // Enable incremental auto-vacuum on newly created DBs so cold-pruned pages
+            // can be returned to the OS without full-database locking VACUUMs.
+            db.execute_batch("PRAGMA auto_vacuum=INCREMENTAL")?;
+        }
         let journal: String = db.query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))?;
         ensure!(
             journal == "wal" || journal == "memory",
@@ -197,6 +204,24 @@ impl History {
             tx.commit()?;
         }
         Ok(Self { db, pruned: None })
+    }
+
+    /// Reclaim freed SQLite pages back to the filesystem after cold-archive pruning.
+    pub fn reclaim_space(&mut self) -> Result<()> {
+        let mode: i64 = self.db.query_row("PRAGMA auto_vacuum", [], |r| r.get(0))?;
+        let freelist: i64 = self
+            .db
+            .query_row("PRAGMA freelist_count", [], |r| r.get(0))?;
+        if freelist == 0 {
+            return Ok(());
+        }
+        if mode == 2 {
+            self.db.execute_batch("PRAGMA incremental_vacuum(512)")?;
+        } else if mode == 0 && freelist >= 1024 {
+            self.db
+                .execute_batch("PRAGMA auto_vacuum=INCREMENTAL; VACUUM;")?;
+        }
+        Ok(())
     }
 
     /// Completed local days only. Keep sequence watermarks and a tombstone

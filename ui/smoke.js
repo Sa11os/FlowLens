@@ -68,6 +68,7 @@
     click('#settings');
     check(!$('prefs').hidden&&$('health').children.length&&$('keep-hours').valueAsNumber===data.retention.hours,'diagnostics');
     check($('updateCard')&&$('checkUpdate')&&$('sbVersion'),'update section');
+    check($('archiveCard')&&$('archiveEnabled')&&$('saveArchive'),'archive section');
     fits();
     click('[data-view="live"]');
     post('check:ok '+JSON.stringify({links:data.links.length,physical:data.links.filter(l=>l.physical).length,

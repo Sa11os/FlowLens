@@ -11,15 +11,36 @@ function historyIntervals(result,q){
   if(!result||!q)return [];
   const cache=cachedIntervals.get(result);
   if(cache?.q===q)return cache.slots;
+  const monthly=result.granularity==='month';
   const daily=result.granularity==='day';
   const start=q.start_ms||localDay(q.from),end=q.end_ms||localDay(q.to,1);
   const step=result.granularity==='minute'?60000:3600000;
   const slots=[];
   const seen=new Map();
-  const key=b=>daily?b.label:b.at;
-  // Use saved local day labels for calendar-level totals. Hourly buckets use
+  const key=b=>(monthly||daily)?b.label:b.at;
+  // Use saved local day/month labels for calendar-level totals. Hourly buckets use
   // their original UTC start, retaining both occurrences of repeated hours.
   for(const b of result.buckets)seen.set(key(b),b);
+  if(monthly){
+    const d0=new Date(start);
+    let cur=new Date(d0.getFullYear(),d0.getMonth(),1);
+    while(+cur<end && slots.length<=1600){
+      const next=new Date(cur.getFullYear(),cur.getMonth()+1,1);
+      const label=cur.getFullYear()+'-'+String(cur.getMonth()+1).padStart(2,'0');
+      const b=seen.get(label);
+      if(b)seen.delete(label);
+      slots.push(b?{...b,present:true}:{at:+cur,end:+next,label,rx:0,tx:0,present:false});
+      cur=next;
+    }
+    for(const b of seen.values())slots.push({...b,present:true});
+    slots.sort((a,b)=>a.at-b.at);
+    for(const b of slots){
+      b.tick=b.label.replace('-','/');
+      b.name=b.label;
+    }
+    cachedIntervals.set(result,{q,slots});
+    return slots;
+  }
   let at=daily?localDay(dayAt(start)):Math.floor(start/step)*step;
   if(!daily&&step===3600000)at=start-new Date(start).getMinutes()*60000;
   while(at<end && slots.length<=1600){
