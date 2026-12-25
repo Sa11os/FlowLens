@@ -35,7 +35,20 @@ const I18N = {
     mon_events:'监测事件',search_events:'搜索事件或应用',
     ev_1d:'今天',ev_7d:'近 7 天',ev_30d:'近 30 天',ev_90d:'近 90 天',ev_3y:'近三年',ev_custom:'自定义',
     ev_all:'全部事件',ev_warn:'仅提醒',ev_info:'仅信息',ev_hint:'选择事件查看相应时段的流量',
-    pref_display:'外观与显示',pref_startup:'启动与后台',pref_data:'数据与历史',pref_service:'服务与诊断',
+    pref_display:'外观与显示',pref_startup:'启动与后台',pref_data:'数据与历史',pref_service:'服务与诊断',pref_update:'软件更新',
+    lbl_auto_update:'启动时自动检查更新',desc_auto_update:'仅在启用后查询 GitHub Releases 最新版本号，不会自动下载或安装',
+    upd_title:'GitHub 版本检查与下载',upd_github:'GitHub 发布页',upd_check:'检查更新',upd_checking:'正在检查...',
+    upd_download:'下载最新安装包',upd_redownload:'重新下载安装包',upd_cancel:'取消下载',upd_folder:'打开所在文件夹',upd_install:'立即运行安装程序',
+    upd_sb_title:'查看版本与检查更新',upd_sb_new:'发现新版本 v{0}，点击前往更新',
+    upd_idle:'点击「检查更新」获取 GitHub 最新正式版与 Windows x64 安装包。',
+    upd_checking_msg:'正在从 GitHub 获取最新发布信息...',
+    upd_latest_badge:'已是最新',upd_new_badge:'发现新版本 v{0}',upd_ready_badge:'已下载就绪',upd_verified:'SHA-256 已校验',
+    upd_up_to_date:'当前 v{0} 已是 GitHub 最新版本。',
+    upd_available_msg:'检测到新版本 v{0}，可直接下载官方安装包并自动覆盖升级（保留历史数据与设置）。',
+    upd_no_asset:'检测到新版本 v{0}，但该版本尚未附带 EXE 安装包，请前往 GitHub 发布页查看。',
+    upd_downloading_msg:'正在从 GitHub 下载安装包 {0}...',
+    upd_downloaded_msg:'安装包已下载完成，点击「立即运行安装程序」将启动升级向导并自动替换旧版本。',
+    upd_checked_at:'上次检查 {0}',upd_toast_new:'发现新版本 FlowLens v{0}',upd_toast_done:'安装包已下载完成，可随时运行安装',
     lbl_lang:'界面语言',desc_lang:'支持简体中文与 English，切换后立即生效并同步托盘菜单',
     lang_auto:'跟随系统',lang_zh:'简体中文',lang_en:'English',
     lbl_theme:'主题外观',desc_theme:'跟随 Windows 系统主题，或固定浅色 / 深色模式',
@@ -108,7 +121,20 @@ const I18N = {
     mon_events:'Monitor Events',search_events:'Search events or apps',
     ev_1d:'Today',ev_7d:'7 Days',ev_30d:'30 Days',ev_90d:'90 Days',ev_3y:'3 Years',ev_custom:'Custom',
     ev_all:'All Events',ev_warn:'Warnings',ev_info:'Info',ev_hint:'Click an event to inspect traffic around that time',
-    pref_display:'Appearance',pref_startup:'Startup & Tray',pref_data:'Data & Retention',pref_service:'Service & Diagnostics',
+    pref_display:'Appearance',pref_startup:'Startup & Tray',pref_data:'Data & Retention',pref_service:'Service & Diagnostics',pref_update:'Updates',
+    lbl_auto_update:'Check for updates on startup',desc_auto_update:'Queries GitHub Releases for the latest version on launch; never downloads or installs automatically',
+    upd_title:'GitHub Releases Update',upd_github:'GitHub Releases',upd_check:'Check for Updates',upd_checking:'Checking...',
+    upd_download:'Download Installer',upd_redownload:'Re-download Installer',upd_cancel:'Cancel Download',upd_folder:'Show in Folder',upd_install:'Run Installer Now',
+    upd_sb_title:'View version & check for updates',upd_sb_new:'New version v{0} available — click to update',
+    upd_idle:'Click "Check for Updates" to query the latest GitHub Release and Windows x64 installer.',
+    upd_checking_msg:'Checking GitHub Releases for updates...',
+    upd_latest_badge:'Up to date',upd_new_badge:'v{0} available',upd_ready_badge:'Ready to install',upd_verified:'SHA-256 verified',
+    upd_up_to_date:'FlowLens v{0} is already the latest version on GitHub.',
+    upd_available_msg:'New version v{0} is available. Download the official installer to upgrade in place while keeping your history and settings.',
+    upd_no_asset:'Version v{0} is available, but no Windows EXE installer asset was found. Open the GitHub Release page to inspect.',
+    upd_downloading_msg:'Downloading {0} from GitHub...',
+    upd_downloaded_msg:'Installer downloaded. Click "Run Installer Now" to launch the upgrade wizard.',
+    upd_checked_at:'Last checked {0}',upd_toast_new:'FlowLens v{0} is available',upd_toast_done:'Installer downloaded and ready to run',
     lbl_lang:'Language',desc_lang:'Switch between Simplified Chinese and English (syncs tray menu immediately)',
     lang_auto:'System Default',lang_zh:'简体中文',lang_en:'English',
     lbl_theme:'Theme',desc_theme:'Follow Windows theme or force Light / Dark mode',
@@ -164,7 +190,7 @@ function applyLang(){
   document.documentElement.lang=activeLang==='en'?'en':'zh-CN';
   document.querySelectorAll('[data-i18n]').forEach(el=>{
     const key=el.dataset.i18n;
-    const badge=el.querySelector('#badge');
+    const badge=el.querySelector('#badge,.nav-dot');
     const iconEl=el.querySelector('i[data-i]');
     if(badge){
       el.childNodes[0].nodeValue=t(key);
@@ -182,6 +208,7 @@ function applyLang(){
   if(typeof post==='function'&&window.ipc)post('lang:'+activeLang);
   if(typeof buildRetentionInputs==='function')buildRetentionInputs();
   if(typeof diagnostics==='function')diagnostics();
+  if(typeof renderUpdate==='function')renderUpdate();
   if(typeof renderStatusBar==='function')renderStatusBar();
   if(typeof render==='function'&&typeof data!=='undefined'&&data)render();
 }

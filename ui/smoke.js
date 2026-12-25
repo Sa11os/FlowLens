@@ -9,7 +9,11 @@
       await new Promise(resolve=>setTimeout(resolve,80));
     }
   };
-  const fits=()=>check(document.documentElement.scrollWidth<=innerWidth,view+' horizontal clipping');
+  const fits=()=>{
+    check(document.documentElement.scrollWidth<=innerWidth,view+' horizontal clipping');
+    const ws=document.querySelector('.workspace');
+    check(ws&&ws.scrollWidth<=ws.clientWidth+1,view+' workspace horizontal clipping');
+  };
   try{
     await until(()=>data&&samples.length>=3&&data.saved>0,'sampler and initial SQLite commit');
     check(!data.storage_error,'SQLite writer');
@@ -63,6 +67,7 @@
     fits();
     click('#settings');
     check(!$('prefs').hidden&&$('health').children.length&&$('keep-hours').valueAsNumber===data.retention.hours,'diagnostics');
+    check($('updateCard')&&$('checkUpdate')&&$('sbVersion'),'update section');
     fits();
     click('[data-view="live"]');
     post('check:ok '+JSON.stringify({links:data.links.length,physical:data.links.filter(l=>l.physical).length,

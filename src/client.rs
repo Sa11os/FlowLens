@@ -99,6 +99,7 @@ struct Preferences {
     lang: String,
     read: i64,
     close_to_tray: bool,
+    auto_update: bool,
 }
 
 pub fn close_to_tray(root: &std::path::Path) -> bool {

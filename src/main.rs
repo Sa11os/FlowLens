@@ -16,6 +16,7 @@ mod startup;
 mod traffic;
 mod traffic_types;
 mod tray;
+mod update;
 mod writer;
 use anyhow::{Context, Result, bail, ensure};
 use client::{Command, Endpoint};
@@ -280,6 +281,15 @@ fn window_with_startup(
         }
     }
 
+    let updater = {
+        let update_proxy = events.create_proxy();
+        update::UpdateManager::new(
+            &dir,
+            std::sync::Arc::new(move |script| {
+                let _ = update_proxy.send_event(Message::Script(script));
+            }),
+        )
+    };
     let (tx, rx) = mpsc::sync_channel(32);
     let proxy = events.create_proxy();
     let worker = std::thread::Builder::new()
@@ -353,8 +363,27 @@ fn window_with_startup(
                             let _ = web.evaluate_script("go('apps')");
                         }
                         ready = true;
+                        updater.emit_current();
                         tx.try_send(Command::Ui("ready".into()))
                             .map_err(|e| e.to_string())
+                    }
+                    "update:state" => {
+                        updater.emit_current();
+                        Ok(())
+                    }
+                    "update:check" if !smoke => {
+                        updater.check();
+                        Ok(())
+                    }
+                    "update:download" if !smoke => updater.download().map_err(|e| e.to_string()),
+                    "update:cancel" if !smoke => {
+                        updater.cancel();
+                        Ok(())
+                    }
+                    "update:install" if !smoke => updater.install().map_err(|e| e.to_string()),
+                    "update:folder" if !smoke => updater.open_folder().map_err(|e| e.to_string()),
+                    "update:page" if !smoke => {
+                        updater.open_release_page().map_err(|e| e.to_string())
                     }
                     "theme:dark" | "theme:light" => {
                         if !smoke {

@@ -97,7 +97,7 @@ function go(next){
   if(view==='usage')loadUsage();
   if(view==='prefs')post('startup:get');
   if(view==='live'){loadRank();loadHome();}
-  window.scrollTo(0,0);
+  document.querySelector('.workspace')?.scrollTo(0,0);
   render();
 }
 
@@ -265,7 +265,7 @@ function renderVitals(){
 }
 function renderStatusBar(){
   if(!$('sbVersion'))return;
-  if(data?.version)$('sbVersion').textContent='v'+data.version;
+  if(data?.version&&$('sbVersionText'))$('sbVersionText').textContent='v'+data.version;
   $('sbApps').textContent=t('sb_apps',data?.apps?.length||0);
   $('sbHosts').textContent=t('sb_hosts',data?.hosts?.length||0);
   $('sbConns').textContent=t('sb_conns',data?.connections?.length||0);
@@ -516,6 +516,28 @@ all('[data-pref-sec]').forEach(btn=>btn.onclick=()=>{
   all('[data-pref-sec]').forEach(b=>b.setAttribute('aria-current',String(b===btn)));
   $(btn.dataset.prefSec)?.scrollIntoView({behavior:'smooth',block:'start'});
 });
+function bindScrollReveal(el){
+  if(!el)return;
+  let timer;
+  el.addEventListener('scroll',()=>{
+    el.classList.add('is-scrolling');
+    clearTimeout(timer);
+    timer=setTimeout(()=>el.classList.remove('is-scrolling'),850);
+  },{passive:true});
+}
+bindScrollReveal(document.querySelector('.workspace'));
+all('.dialog-body,.update-notes').forEach(bindScrollReveal);
+if($('sbVersion')){
+  $('sbVersion').onclick=()=>{
+    go('prefs');
+    const btn=document.querySelector('[data-pref-sec="sec-update"]');
+    if(btn){
+      all('[data-pref-sec]').forEach(b=>b.setAttribute('aria-current',String(b===btn)));
+    }
+    $('sec-update')?.scrollIntoView({behavior:'smooth',block:'start'});
+    if(typeof updateInfo!=='undefined'&&updateInfo?.status==='idle'&&data?.mode!=='smoke')post('update:check');
+  };
+}
 document.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='f'){
     e.preventDefault();

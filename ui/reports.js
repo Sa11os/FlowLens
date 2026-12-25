@@ -376,9 +376,10 @@ function applyTheme(){
   post('theme:'+(isDark?'dark':'light'));
   draw();
 }
-function savePrefs(){request('prefs',{theme:$('theme').value,lang:$('lang')?$('lang').value:'auto',read:lastRead,close_to_tray:$('closeAction').value==='tray'});}
+function savePrefs(){request('prefs',{theme:$('theme').value,lang:$('lang')?$('lang').value:'auto',read:lastRead,close_to_tray:$('closeAction').value==='tray',auto_update:Boolean($('autoUpdate')?.checked)});}
 $('theme').onchange=()=>{applyTheme();savePrefs();};
 if($('lang'))$('lang').onchange=()=>{applyLang();savePrefs();};
+if($('autoUpdate'))$('autoUpdate').onchange=()=>savePrefs();
 $('closeAction').onchange=()=>{
   savePrefs();
   toast($('closeAction').value==='tray'?t('toast_close_tray'):t('toast_close_exit'));
@@ -430,8 +431,10 @@ function syncSettings(first,reconnect){
     $('theme').value=data.prefs?.theme||'auto';
     if($('lang'))$('lang').value=data.prefs?.lang||'auto';
     $('closeAction').value=data.prefs?.close_to_tray?'tray':'exit';
+    if($('autoUpdate'))$('autoUpdate').checked=Boolean(data.prefs?.auto_update);
     applyLang();
     applyTheme();
+    if(data.prefs?.auto_update&&data.mode!=='smoke')post('update:check');
   }
   if(reconnect||view!=='prefs'){
     bits=Boolean(data.settings.bits);
@@ -496,10 +499,6 @@ $('purge').onclick=()=>{
   },true);
 };
 $('purgeFrom').oninput=$('purgeTo').oninput=()=>$('purgeTo').setCustomValidity('');
-applyLang();
-applyTheme();
-diagnostics();
-post('ready');
 
 // OS state is authoritative. The developer/smoke build does not write Run.
 window.startupState=state=>{
@@ -517,3 +516,118 @@ $('saveStartup').onclick=()=>{
   $('saveStartup').disabled=true;
   post('startup:set:'+JSON.stringify([$('autoStart').checked,$('silentStart').checked]));
 };
+
+// GitHub Releases update checker & installer download UI
+let updateInfo={status:'idle',current_version:data?.version||'',release:null,downloaded:0,total:0,speed_bps:0,file_path:null,sha256:null,verified:false,error:null,checked_at:null};
+let lastAnnouncedUpdate='';
+function renderUpdate(){
+  if(!$('updateCard'))return;
+  const u=updateInfo;
+  const rel=u.release;
+  const ver=u.current_version||data?.version||'';
+  if(ver&&$('updateCurrentVer'))$('updateCurrentVer').textContent='v'+ver;
+  const hasUpdate=Boolean(rel&&(u.status==='available'||u.status==='downloading'||u.status==='downloaded'));
+  if($('updateNavBadge'))$('updateNavBadge').hidden=!hasUpdate;
+  if($('sbUpdateDot'))$('sbUpdateDot').hidden=!hasUpdate;
+  if($('sbVersion')){
+    $('sbVersion').classList.toggle('has-update',hasUpdate);
+    $('sbVersion').title=hasUpdate?t('upd_sb_new',rel.version):t('upd_sb_title');
+  }
+  const checkBtn=$('checkUpdate');
+  checkBtn.disabled=u.status==='checking'||u.status==='downloading';
+  checkBtn.innerHTML=`<i>${icon('refresh')}</i>${esc(u.status==='checking'?t('upd_checking'):t('upd_check'))}`;
+
+  const badge=$('updateBadge');
+  badge.hidden=true;
+  badge.className='pill';
+  if(u.status==='up_to_date'){
+    badge.hidden=false;badge.className='pill good-pill';badge.textContent=t('upd_latest_badge');
+  }else if(u.status==='available'||u.status==='downloading'){
+    badge.hidden=false;badge.className='pill accent-pill';badge.textContent=t('upd_new_badge',rel?.version||'');
+  }else if(u.status==='downloaded'){
+    badge.hidden=false;badge.className='pill good-pill';badge.textContent=t('upd_ready_badge');
+  }else if(u.status==='error'){
+    badge.hidden=false;badge.className='pill warn-pill';badge.textContent='Error';
+  }
+
+  let summary=t('upd_idle');
+  if(u.status==='checking')summary=t('upd_checking_msg');
+  else if(u.status==='up_to_date')summary=t('upd_up_to_date',ver);
+  else if(u.status==='available')summary=rel?.asset_url?t('upd_available_msg',rel.version):t('upd_no_asset',rel?.version||'');
+  else if(u.status==='downloading')summary=t('upd_downloading_msg',rel?.asset_name||'installer');
+  else if(u.status==='downloaded')summary=t('upd_downloaded_msg');
+  else if(u.status==='error')summary=u.error||t('upd_idle');
+  if(u.checked_at&&u.status!=='checking'&&u.status!=='downloading'){
+    summary+='  ·  '+t('upd_checked_at',clock(u.checked_at));
+  }
+  $('updateSummary').textContent=summary;
+  $('updateSummary').className=u.status==='error'?'danger':'muted';
+
+  const meta=$('updateMeta');
+  if(rel&&(hasUpdate||u.status==='error'&&rel.asset_url)){
+    const parts=[`<span class="mono">v${esc(ver)} → v${esc(rel.version)}</span>`];
+    if(rel.published_at)parts.push(`<span>${esc(rel.published_at.slice(0,10))}</span>`);
+    if(rel.asset_name)parts.push(`<span class="mono">${esc(rel.asset_name)}</span>`);
+    if(rel.asset_size)parts.push(`<span class="mono">${esc(format(rel.asset_size))}</span>`);
+    if(u.status==='downloaded'&&u.verified)parts.push(`<span class="pill good-pill">${esc(t('upd_verified'))}</span>`);
+    meta.innerHTML=parts.join('<span>·</span>');
+    meta.hidden=false;
+  }else{
+    meta.hidden=true;
+  }
+
+  const notes=$('updateNotes');
+  if(rel?.notes&&hasUpdate){
+    notes.textContent=rel.notes;
+    notes.hidden=false;
+  }else{
+    notes.hidden=true;
+  }
+
+  const prog=$('updateProgress');
+  if(u.status==='downloading'){
+    prog.hidden=false;
+    const known=u.total>0;
+    const pct=known?Math.min(100,Math.round(u.downloaded*100/u.total)):0;
+    $('updateBar').classList.toggle('indeterminate',!known);
+    $('updateBarFill').style.width=known?pct+'%':'';
+    $('updateProgressBytes').textContent=known?`${format(u.downloaded)} / ${format(u.total)} (${pct}%)`:format(u.downloaded);
+    $('updateProgressRate').textContent=u.speed_bps?format(u.speed_bps,true):'';
+  }else{
+    prog.hidden=true;
+  }
+
+  const canDownload=Boolean(rel?.asset_url)&&(u.status==='available'||u.status==='error');
+  const downloading=u.status==='downloading';
+  const downloaded=u.status==='downloaded';
+  $('cancelUpdate').hidden=!downloading;
+  $('downloadUpdate').hidden=!canDownload;
+  if(canDownload){
+    $('downloadUpdate').innerHTML=`<i>${icon('export')}</i>${esc(u.status==='error'?t('upd_redownload'):t('upd_download'))}`;
+  }
+  $('openUpdateFolder').hidden=!downloaded;
+  $('installUpdate').hidden=!downloaded;
+  $('updateActions').hidden=!(canDownload||downloading||downloaded);
+}
+window.updateState=state=>{
+  const prevStatus=updateInfo.status;
+  updateInfo=state;
+  renderUpdate();
+  if(state.status==='available'&&state.release?.version&&state.release.version!==lastAnnouncedUpdate){
+    lastAnnouncedUpdate=state.release.version;
+    toast(t('upd_toast_new',state.release.version));
+  }else if(prevStatus==='downloading'&&state.status==='downloaded'){
+    toast(t('upd_toast_done'));
+  }
+};
+if($('checkUpdate'))$('checkUpdate').onclick=()=>post('update:check');
+if($('downloadUpdate'))$('downloadUpdate').onclick=()=>post('update:download');
+if($('cancelUpdate'))$('cancelUpdate').onclick=()=>post('update:cancel');
+if($('installUpdate'))$('installUpdate').onclick=()=>post('update:install');
+if($('openUpdateFolder'))$('openUpdateFolder').onclick=()=>post('update:folder');
+if($('openReleasePage'))$('openReleasePage').onclick=()=>post('update:page');
+applyLang();
+applyTheme();
+diagnostics();
+renderUpdate();
+post('ready');

@@ -30,6 +30,11 @@
   --button:#0067c0;
   --tip:rgb(252 252 253 / 0.97);
   --tip-ink:#1b1c22;
+  --scroll-thumb:rgb(0 0 0 / 0.16);
+  --scroll-thumb-reveal:rgb(0 0 0 / 0.28);
+  --scroll-thumb-hover:rgb(0 0 0 / 0.44);
+  --scroll-thumb-active:rgb(0 0 0 / 0.60);
+  --scroll-track-hover:rgb(0 0 0 / 0.035);
   --pad:16px;
   --space:12px;
   --font-sans:"Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",sans-serif;
@@ -67,10 +72,26 @@
   --button:#4cc2ff;
   --tip:rgb(40 41 48 / 0.96);
   --tip-ink:#f1f2f6;
+  --scroll-thumb:rgb(255 255 255 / 0.14);
+  --scroll-thumb-reveal:rgb(255 255 255 / 0.26);
+  --scroll-thumb-hover:rgb(255 255 255 / 0.42);
+  --scroll-thumb-active:rgb(255 255 255 / 0.58);
+  --scroll-track-hover:rgb(255 255 255 / 0.035);
 }
-html,body{height:100%;margin:0}
-body{background:var(--bg);color:var(--ink);font:13px/1.4 var(--font-sans);font-variant-numeric:tabular-nums;overflow-x:hidden}
+html,body{height:100%;margin:0;overflow:hidden}
+body{background:var(--bg);color:var(--ink);font:13px/1.4 var(--font-sans);font-variant-numeric:tabular-nums;overflow:hidden}
 [hidden]{display:none!important}
+
+/* Argus / Fluent slim overlay-style scrollbars */
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-button{display:none;width:0;height:0}
+::-webkit-scrollbar-corner{background:transparent}
+::-webkit-scrollbar-track{background:transparent;margin:4px 0}
+::-webkit-scrollbar-track:hover{background:var(--scroll-track-hover);border-radius:999px}
+::-webkit-scrollbar-thumb{background-color:var(--scroll-thumb);border-radius:999px;border:3px solid transparent;background-clip:content-box;min-height:36px}
+.is-scrolling::-webkit-scrollbar-thumb,.workspace:hover::-webkit-scrollbar-thumb,.dialog-body:hover::-webkit-scrollbar-thumb,.update-notes:hover::-webkit-scrollbar-thumb{background-color:var(--scroll-thumb-reveal)}
+::-webkit-scrollbar-thumb:hover{background-color:var(--scroll-thumb-hover);border:2px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:active{background-color:var(--scroll-thumb-active);border:2px solid transparent;background-clip:content-box}
 .mono{font-family:var(--font-mono)}
 button,select,input{font:inherit;color:inherit;outline-offset:2px;accent-color:var(--accent);min-width:0}
 :focus-visible{outline:2px solid var(--accent)}
@@ -83,12 +104,12 @@ h1,h2{margin:0;font-weight:600;font-family:var(--font-display)}
 h1{font-size:20px;letter-spacing:-.2px}
 h2{font-size:14px}
 
-.app-shell{display:flex;flex-direction:column;min-height:100vh}
-.workspace{flex:1;padding-bottom:34px}
-.shell{width:100%;max-width:1560px;margin:0 auto;padding:12px 16px}
+.app-shell{display:flex;flex-direction:column;height:100vh;overflow:hidden}
+.workspace{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable;padding-bottom:12px}
+.shell{width:100%;max-width:1560px;margin:0 auto;padding:12px 8px 12px 16px}
 
 /* Argus-style custom frameless titlebar + compact tab strip */
-.topbar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);user-select:none}
+.topbar{flex:none;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);user-select:none}
 .titlebar{height:38px;padding-left:14px;display:grid;grid-template-columns:1fr minmax(200px,380px) 1fr;align-items:center;gap:10px}
 .brand{display:flex;align-items:center;gap:8px;font-family:var(--font-display);font-size:13px;font-weight:600;letter-spacing:-.1px;flex:none;justify-self:start}
 .brand svg{width:18px;height:18px}
@@ -109,7 +130,8 @@ nav button{position:relative;height:100%;padding:0 11px;border-radius:0;color:va
 nav button:enabled:hover{color:var(--ink);background:none}
 nav button[aria-current]{color:var(--ink);font-weight:600}
 nav button[aria-current]::after{content:"";position:absolute;left:50%;bottom:2px;transform:translateX(-50%);width:18px;height:3px;border-radius:99px;background:var(--accent)}
-#badge{position:absolute;right:4px;top:8px;width:6px;height:6px;border-radius:50%;background:var(--orange)}
+#badge,.nav-dot{position:absolute;right:4px;top:8px;width:6px;height:6px;border-radius:50%;background:var(--orange)}
+.nav-dot{background:var(--accent)}
 .topbar-actions{display:flex;align-items:center;gap:6px;flex:none}
 .icon-btn{width:28px;height:28px;padding:0;color:var(--dim);border-radius:6px}
 .icon-btn:enabled:hover{color:var(--ink);background:var(--hover-strong)}
@@ -167,6 +189,8 @@ main>.warning{margin-bottom:10px}
 #offline .outline{background:transparent;border-color:currentColor}
 .pill{font-size:11px;padding:2px 7px;border-radius:99px;font-weight:500}
 .warn-pill{background:var(--alert);color:var(--warn)}
+.accent-pill{background:var(--pale);color:var(--accent)}
+.good-pill{background:rgb(31 157 85 / 0.14);color:var(--good)}
 
 /* Argus Performance Layout: Left Adapter Rail + Right Chart Canvas */
 .perf-layout{display:grid;grid-template-columns:228px minmax(0,1fr);gap:var(--space);align-items:start}
@@ -282,19 +306,28 @@ main>.warning{margin-bottom:10px}
 
 /* Argus Two-Column Settings Layout */
 .settings-shell{display:grid;grid-template-columns:196px minmax(0,1fr);gap:18px;align-items:start}
-.settings-nav{position:sticky;top:86px;display:flex;flex-direction:column;gap:3px}
+.settings-nav{position:sticky;top:12px;display:flex;flex-direction:column;gap:3px}
 .settings-nav button{justify-content:flex-start;padding:8px 12px;border-radius:6px;color:var(--dim);font-weight:500;position:relative;gap:9px}
 .settings-nav button:hover{color:var(--ink);background:var(--hover)}
 .settings-nav button[aria-current="true"]{color:var(--ink);background:var(--layer-strong);font-weight:600}
 .settings-nav button[aria-current="true"]::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:3px;border-radius:99px;background:var(--accent)}
 .settings-content{display:flex;flex-direction:column;gap:20px;min-width:0;max-width:860px}
-.pref-group{display:flex;flex-direction:column;gap:8px;scroll-margin-top:88px}
+.pref-group{display:flex;flex-direction:column;gap:8px;scroll-margin-top:14px}
 .pref-group-title{font-size:14px;font-weight:600;color:var(--ink);margin:0 0 2px 2px}
 .setting-row{padding:12px 16px;border-radius:8px;background:var(--paper);border:1px solid var(--line);gap:14px;flex-wrap:wrap}
 .setting-info{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
 .setting-info strong{font-weight:500;font-size:13px;color:var(--ink)}
 .setting-info small{font-size:12px;color:var(--dim);line-height:1.45}
 .pref-note{font-size:12px;color:var(--dim);padding:0 4px}
+.update-body{padding:10px var(--pad) 12px;display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--rule)}
+.update-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--dim)}
+.update-notes{margin:0;max-height:180px;overflow-y:auto;padding:10px 12px;border-radius:6px;background:var(--bg);border:1px solid var(--rule);font:12px/1.6 var(--font-sans);color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+.update-progress{display:flex;flex-direction:column;gap:6px}
+.update-bar{width:100%;height:6px;border-radius:999px;background:var(--control);border:1px solid var(--line);overflow:hidden}
+.update-bar b{display:block;height:100%;width:0%;background:var(--accent);border-radius:999px;transition:width .15s ease-out}
+.update-bar.indeterminate b{width:32%;animation:update-slide 1.2s ease-in-out infinite}
+@keyframes update-slide{0%{transform:translateX(-110%)}100%{transform:translateX(340%)}}
+.update-progress-meta{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11.5px;color:var(--dim)}
 dl{margin:0}
 .line{padding:9px var(--pad);border-top:1px solid var(--rule);font-size:12.5px}
 .line .path{min-width:0}
@@ -303,9 +336,13 @@ dd{margin:0;text-align:right;overflow-wrap:anywhere}
 dt{color:var(--dim);flex:none}
 
 /* Argus Fixed Bottom Status Bar */
-.statusbar{position:fixed;left:0;right:0;bottom:0;height:28px;z-index:5;background:var(--bg);border-top:1px solid var(--line);padding:0 14px;display:flex;align-items:center;justify-content:space-between;font-size:11.5px;color:var(--dim);gap:12px}
+.statusbar{flex:none;height:28px;z-index:5;background:var(--bg);border-top:1px solid var(--line);padding:0 14px;display:flex;align-items:center;justify-content:space-between;font-size:11.5px;color:var(--dim);gap:12px}
 .status-left,.status-right{display:flex;align-items:center;gap:12px;min-width:0;white-space:nowrap;overflow:hidden}
 .statusbar .sep{width:1px;height:12px;background:var(--line-strong)}
+.sb-ver{height:22px;padding:0 6px;border-radius:4px;font-size:11.5px;color:var(--dim);gap:6px}
+.sb-ver:enabled:hover{color:var(--ink);background:var(--hover-strong)}
+.sb-ver.has-update{color:var(--accent);font-weight:600}
+.sb-ver-dot{width:6px;height:6px;border-radius:50%;background:var(--accent);flex:none}
 .sb-dot{color:var(--good);font-size:11.5px}
 .sb-dot.paused{color:var(--warn)}
 .sb-btn{width:22px;height:22px;padding:0;border-radius:4px;color:var(--dim)}
@@ -348,7 +385,8 @@ dialog::backdrop{background:rgb(0 0 0 / 0.42)}
   .status-left #sbSaved{display:none}
 }
 @media (forced-colors:active){
-  article,dialog,.outline,select,.search,.segments,.warning,.metric,.vital-card,.setting-row{border:1px solid CanvasText}
+  article,dialog,.outline,select,.search,.segments,.warning,.metric,.vital-card,.setting-row,.update-notes,.update-bar{border:1px solid CanvasText}
   button[aria-pressed=true],nav button[aria-current]{outline:2px solid Highlight;outline-offset:-3px}
   .mark{border:1px solid CanvasText}
+  ::-webkit-scrollbar-thumb{background-color:CanvasText}
 }

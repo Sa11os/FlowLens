@@ -33,7 +33,7 @@
       <button data-view="apps" data-i18n="nav_apps">应用与连接</button>
       <button data-view="usage" data-i18n="nav_usage">用量分析</button>
       <button data-view="guard" data-i18n="nav_guard">事件与防护<b id="badge" hidden></b></button>
-      <button data-view="prefs" id="settings" data-i18n="nav_prefs">设置与诊断</button>
+      <button data-view="prefs" id="settings" data-i18n="nav_prefs">设置与诊断<b id="updateNavBadge" class="nav-dot" hidden></b></button>
     </nav>
     <div class="topbar-actions">
       <button class="icon-btn" id="themeToggle" data-i18n-title="theme_toggle" title="切换浅色 / 深色主题" aria-label="切换主题"><i data-i="theme"></i></button>
@@ -243,6 +243,7 @@
         <button data-pref-sec="sec-startup" data-i18n="pref_startup"><i data-i="power"></i>启动与后台</button>
         <button data-pref-sec="sec-data" data-i18n="pref_data"><i data-i="bars"></i>数据与历史</button>
         <button data-pref-sec="sec-service" data-i18n="pref_service"><i data-i="gear"></i>服务与诊断</button>
+        <button data-pref-sec="sec-update" data-i18n="pref_update"><i data-i="export"></i>软件更新</button>
       </aside>
       <div class="settings-content">
         <div class="pref-group" id="sec-display">
@@ -310,6 +311,45 @@
             <div class="footer"><button class="outline" id="startService" data-i18n="btn_start_svc">启动服务</button><button class="outline danger" id="stopService" data-i18n="btn_stop_svc">停止服务</button></div>
           </article>
         </div>
+
+        <div class="pref-group" id="sec-update">
+          <h2 class="pref-group-title" data-i18n="pref_update">软件更新</h2>
+          <div class="setting-row">
+            <div class="setting-info"><strong data-i18n="lbl_auto_update">启动时自动检查更新</strong><small data-i18n="desc_auto_update">仅在启用后查询 GitHub Releases 最新版本号，不会自动下载或安装</small></div>
+            <input type="checkbox" id="autoUpdate">
+          </div>
+          <article id="updateCard">
+            <div class="heading">
+              <div class="perf-title-group">
+                <h2 data-i18n="upd_title">GitHub 版本检查与下载</h2>
+                <span id="updateCurrentVer" class="pill accent-pill mono">v0.5.0</span>
+                <span id="updateBadge" class="pill" hidden></span>
+              </div>
+              <div class="controls">
+                <button class="link" id="openReleasePage" data-i18n="upd_github"><i data-i="external"></i>GitHub 发布页</button>
+                <button class="outline" id="checkUpdate" data-i18n="upd_check"><i data-i="refresh"></i>检查更新</button>
+              </div>
+            </div>
+            <div class="update-body">
+              <div id="updateSummary" class="muted" role="status">点击「检查更新」获取 GitHub 最新正式版与 Windows x64 安装包。</div>
+              <div id="updateMeta" class="update-meta" hidden></div>
+              <pre id="updateNotes" class="update-notes" hidden></pre>
+              <div id="updateProgress" class="update-progress" hidden>
+                <div class="update-bar" id="updateBar"><b id="updateBarFill"></b></div>
+                <div class="update-progress-meta">
+                  <span id="updateProgressBytes" class="mono"></span>
+                  <span id="updateProgressRate" class="mono"></span>
+                </div>
+              </div>
+            </div>
+            <div class="footer" id="updateActions" hidden>
+              <button class="outline" id="cancelUpdate" data-i18n="upd_cancel" hidden>取消下载</button>
+              <button class="outline" id="openUpdateFolder" data-i18n="upd_folder" hidden>打开所在文件夹</button>
+              <button class="primary" id="downloadUpdate" data-i18n="upd_download" hidden><i data-i="export"></i>下载最新安装包</button>
+              <button class="primary" id="installUpdate" data-i18n="upd_install" hidden>立即运行安装程序</button>
+            </div>
+          </article>
+        </div>
       </div>
     </div>
   </section>
@@ -318,7 +358,7 @@
 
 <footer class="statusbar" aria-label="状态栏">
   <div class="status-left">
-    <span id="sbVersion" class="mono">v0.4.0</span>
+    <button id="sbVersion" class="sb-ver mono" data-i18n-title="upd_sb_title" title="点击检查更新"><span id="sbVersionText">v0.5.0</span><b id="sbUpdateDot" class="sb-ver-dot" hidden></b></button>
     <span class="sep"></span>
     <span id="sbApps">应用 0</span>
     <span id="sbHosts">远端 IP 0</span>
