@@ -3,6 +3,7 @@ mod admin;
 mod app_stats;
 mod archive;
 mod client;
+mod geoip;
 mod history;
 mod host;
 mod icons;
@@ -266,9 +267,13 @@ fn window_with_startup(
             concat!(
                 include_str!("../ui/i18n.js"),
                 "\n",
+                include_str!("../ui/world-map-data.js"),
+                "\n",
                 include_str!("../ui/app.js"),
                 "\n",
                 include_str!("../ui/charts.js"),
+                "\n",
+                include_str!("../ui/map.js"),
                 "\n",
                 include_str!("../ui/reports.js")
             ),
@@ -327,13 +332,25 @@ fn window_with_startup(
             }),
         )
     };
+    let geoip = {
+        let geo_proxy = events.create_proxy();
+        geoip::GeoIpManager::new(
+            &dir,
+            smoke,
+            std::sync::Arc::new(move |script| {
+                let _ = geo_proxy.send_event(Message::Script(script));
+            }),
+        )
+    };
     let (tx, rx) = mpsc::sync_channel(32);
     let pick_proxy_base = events.create_proxy();
+    let geo_pick_proxy_base = events.create_proxy();
+    let geo_client = std::sync::Arc::clone(&geoip);
     let proxy = events.create_proxy();
     let worker = std::thread::Builder::new()
         .name("desktop-client".into())
         .spawn(move || {
-            client::run(dir, endpoint, rx, move |event| {
+            client::run(dir, endpoint, geo_client, rx, move |event| {
                 proxy.send_event(event).is_ok()
             })
         })?;
@@ -402,8 +419,70 @@ fn window_with_startup(
                         }
                         ready = true;
                         updater.emit_current();
+                        geoip.emit_status();
                         tx.try_send(Command::Ui("ready".into()))
                             .map_err(|e| e.to_string())
+                    }
+                    "geoip:status" => {
+                        geoip.emit_status();
+                        Ok(())
+                    }
+                    "geoip:download:city" if !smoke => {
+                        geoip.download_db("city").map_err(|e| e.to_string())
+                    }
+                    "geoip:download:country" if !smoke => {
+                        geoip.download_db("country").map_err(|e| e.to_string())
+                    }
+                    "geoip:cancel" if !smoke => {
+                        geoip.cancel_download();
+                        Ok(())
+                    }
+                    "geoip:clear-db" if !smoke => geoip
+                        .clear_db()
+                        .map(|()| {
+                            let _ = web.evaluate_script("toast('已移除离线 GeoIP 数据库')");
+                        })
+                        .map_err(|e| e.to_string()),
+                    "geoip:clear-cache" if !smoke => geoip
+                        .clear_cache()
+                        .map(|()| {
+                            let _ = web.evaluate_script("toast('已清空 GeoIP 本地缓存')");
+                        })
+                        .map_err(|e| e.to_string()),
+                    "geoip:online:true" | "geoip:online:false" if !smoke => geoip
+                        .set_online(msg == "geoip:online:true")
+                        .map_err(|e| e.to_string()),
+                    "geoip:pick" if !smoke => {
+                        let pick_proxy = geo_pick_proxy_base.clone();
+                        let mgr = std::sync::Arc::clone(&geoip);
+                        std::thread::spawn(move || {
+                            if let Ok(Some(path)) = geoip::pick_mmdb_file() {
+                                let msg = match mgr.select_db(path) {
+                                    Ok(()) => "已加载离线 GeoIP 数据库".to_owned(),
+                                    Err(err) => format!("加载 MMDB 失败 · {err}"),
+                                };
+                                let _ = pick_proxy.send_event(Message::Script(format!(
+                                    "toast({})",
+                                    serde_json::json!(msg)
+                                )));
+                            }
+                        });
+                        Ok(())
+                    }
+                    s if s.starts_with("geoip:lookup:") => {
+                        if let Ok(ips) =
+                            serde_json::from_str::<Vec<String>>(&s["geoip:lookup:".len()..])
+                        {
+                            let resolved = geoip.resolve_many(ips.iter().take(256));
+                            if !resolved.is_empty()
+                                && let Ok(json) = serde_json::to_string(&resolved)
+                            {
+                                let _ = web.evaluate_script(&format!(
+                                    "window.geoUpdate&&window.geoUpdate({json})"
+                                ));
+                            }
+                        }
+                        Ok(())
                     }
                     "update:state" => {
                         updater.emit_current();
@@ -565,6 +644,7 @@ fn window_with_startup(
         }
     });
     // Only stop this client's polling. The server belongs to SCM or --background.
+    geoip.shutdown();
     let _ = tx.send(Command::Stop);
     worker
         .join()

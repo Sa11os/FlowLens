@@ -54,6 +54,9 @@
     }else click('[data-mode="sockets"]');
     $('search').value='no-match-sentinel-55331';$('search').oninput();
     check(!$('results').querySelector('.action'),'search');
+    click('[data-view="map"]');
+    check(!$('map').hidden&&$('worldMapWrap').querySelector('canvas').width>320,'world map view');
+    fits();
     click('[data-view="usage"]');
     await until(()=>report?.buckets?.length&&displayedQuery.from===displayedQuery.to,'today report');
     check($('pastPlot').clientWidth>320&&report.total.rx>=0,'history');
@@ -68,6 +71,7 @@
     click('#settings');
     check(!$('prefs').hidden&&$('health').children.length&&$('keep-hours').valueAsNumber===data.retention.hours,'diagnostics');
     check($('updateCard')&&$('checkUpdate')&&$('sbVersion'),'update section');
+    check($('geoCard')&&$('geoDlCity')&&$('geoOnline'),'geoip section');
     check($('archiveCard')&&$('archiveEnabled')&&$('saveArchive'),'archive section');
     fits();
     click('[data-view="live"]');

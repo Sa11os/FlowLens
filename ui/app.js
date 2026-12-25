@@ -17,6 +17,7 @@ const paths = {
   search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6',
   refresh:'M20 10a8 8 0 1 0-1 7M20 4v6h-6',close:'M6 6l12 12M18 6 6 18',
   theme:'M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z',
+  globe:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20ZM2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z',
   power:'M12 2v10M18.4 6.6a9 9 0 1 1-12.8 0',
   pin:'M16 3l5 5-2 2-2-1-4 4 1 4-2 2-3-5-5 5-1-1 5-5-5-3 2-2 4 1 4-4-1-2 2-2Z',
   wmin:'M5 12h14',
@@ -95,7 +96,11 @@ function go(next){
     loadEvents();
   }
   if(view==='usage')loadUsage();
-  if(view==='prefs')post('startup:get');
+  if(view==='map'){
+    if(typeof loadMapHistory==='function'&&typeof mapPeriod!=='undefined'&&mapPeriod!=='live')loadMapHistory();
+    if(typeof renderMap==='function')renderMap();
+  }
+  if(view==='prefs'){post('startup:get');post('geoip:status');}
   if(view==='live'){loadRank();loadHome();}
   document.querySelector('.workspace')?.scrollTo(0,0);
   render();
@@ -114,8 +119,18 @@ function appName(name){
   return `<span class="app" title="${esc(name)}">${mark}<strong>${esc(name)}</strong></span>`;
 }
 function hostName(ip,apps=[]){
-  const sub=apps?.length?`<small class="host-apps" title="${esc(apps.join('、'))}">${esc(apps.join('、'))}</small>`:'';
-  return `<span class="app" title="${esc(ip)}"><b class="mark host-mark">IP</b><span class="host-meta"><strong>${esc(ip)}</strong>${sub}</span></span>`;
+  const info=typeof geoLookup==='function'?geoLookup(ip):null;
+  const mark=typeof geoFlagHtml==='function'?geoFlagHtml(info?.code,Boolean(info?.special)):'<b class="mark host-mark">IP</b>';
+  const tag=typeof geoTagHtml==='function'?geoTagHtml(info):'';
+  const loc=typeof geoLocationText==='function'?geoLocationText(info):'';
+  const parts=[];
+  if(loc&&!info?.special)parts.push(loc);
+  if(info?.isp)parts.push(info.isp);
+  if(apps?.length)parts.push(apps.join('、'));
+  const subText=parts.join(' · ');
+  const fullTitle=[info?geoCountryName(info):'',ip,subText].filter(Boolean).join(' · ');
+  const sub=subText?`<small class="host-apps" title="${esc(subText)}">${esc(subText)}</small>`:'';
+  return `<span class="app" title="${esc(fullTitle)}">${mark}<span class="host-meta"><span class="host-head">${tag}<strong>${esc(ip)}</strong></span>${sub}</span></span>`;
 }
 function tableHeader(names,cls=''){
   return `<div class="row ${cls} labels">${names.map(n=>'<span>'+n+'</span>').join('')}</div>`;
@@ -286,10 +301,10 @@ function browse(){
   let items;
   if(sockets){
     items=data.connections.map(c=>({...c,name:names.get(c.pid)||'PID '+c.pid}))
-      .filter(c=>[c.local,c.remote,c.pid,c.name].some(match))
+      .filter(c=>[c.local,c.remote,c.pid,c.name].some(match)||(typeof geoMatchesTerm==='function'&&geoMatchesTerm(remoteHost(c.remote),term)))
       .sort((a,b)=>a.name.localeCompare(b.name)||a.pid-b.pid||a.remote.localeCompare(b.remote));
   }else if(hosts){
-    items=ordered((data.hosts||[]).filter(h=>match(h.ip)||(h.apps||[]).some(match)),
+    items=ordered((data.hosts||[]).filter(h=>match(h.ip)||(h.apps||[]).some(match)||(typeof geoMatchesTerm==='function'&&geoMatchesTerm(h.ip,term))),
       data.app_error && ['speed','sum','rx','tx'].includes($('sort').value)?'count':$('sort').value,'ip');
   }else{
     const addresses=new Set(data.connections.filter(c=>match(c.local)||match(c.remote)).map(c=>c.pid));
@@ -301,9 +316,16 @@ function browse(){
   page=Math.max(0,Math.min(page,pages-1));
   const rows=items.slice(page*perPage,(page+1)*perPage);
   const cell=(s,cls='')=>`<span class="${cls}" title="${esc(s)}">${esc(s)}</span>`;
+  const remoteCell=r=>{
+    const rip=remoteHost(r.remote);
+    const info=typeof geoLookup==='function'?geoLookup(rip):null;
+    const tag=info&&typeof geoTagHtml==='function'?geoTagHtml(info,true):'';
+    const full=[info?geoCountryName(info):'',info&&!info.special?geoLocationText(info):'',r.remote].filter(Boolean).join(' · ');
+    return `<span class="remote-cell mono" title="${esc(full)}">${tag}<span>${esc(r.remote)}</span></span>`;
+  };
   ink($('results'),!rows.length?empty(term?t('chart_empty'):t('chart_wait')):sockets?
     tableHeader([t('col_app'),t('col_pid'),t('col_local'),t('col_remote'),t('col_state')],'socket')+
-    rows.map(r=>`<button class="row socket action" data-app="${esc(r.name)}">${appName(r.name)}${cell(r.pid,'mono')}${cell(r.local,'mono')}${cell(r.remote,'mono')}<span class="conn-state"><b class="dot green"></b>${t('state_estab')}</span></button>`).join(''):
+    rows.map(r=>`<button class="row socket action" data-app="${esc(r.name)}">${appName(r.name)}${cell(r.pid,'mono')}${cell(r.local,'mono')}${remoteCell(r)}<span class="conn-state"><b class="dot green"></b>${t('state_estab')}</span></button>`).join(''):
     hosts?hostRows(rows):appRows(rows,true));
   $('count').textContent=sockets?t('cnt_conns',items.length):hosts?t('cnt_hosts',items.length):t('cnt_apps',items.length);
   $('page').textContent=`${page+1} / ${pages}`;
@@ -317,21 +339,34 @@ function remoteHost(endpoint){
 }
 function showHost(ip){
   const host=(data.hosts||[]).find(h=>h.ip===ip);
+  if(typeof activeHostDetailIp!=='undefined')activeHostDetailIp=ip;
   $('detailName').textContent=ip;
-  $('detail').showModal();
+  if(!$('detail').open)$('detail').showModal();
   if(!host){
     $('detailBody').innerHTML=empty('该远端 IP 暂无本次会话记录');
     return;
   }
+  const info=typeof geoLookup==='function'?geoLookup(ip):null;
+  const loc=info&&typeof geoLocationText==='function'?geoLocationText(info):'';
+  const geoRows=info?`<div class="line"><span>${esc(t('geo_country_lbl'))}</span><span class="geo-detail-val">${geoFlagHtml(info.code,Boolean(info.special))}<strong>${esc(geoCountryName(info))}</strong><small class="muted mono">${esc(info.code)}</small></span></div>`
+    +(loc?`<div class="line"><span>${esc(t('geo_region_lbl'))}</span><span>${esc(loc)}</span></div>`:'')
+    +(info.isp?`<div class="line"><span>${esc(t('geo_isp_lbl'))}</span><span>${esc(info.isp)}</span></div>`:'')
+    +(Number.isFinite(info.lat)&&Number.isFinite(info.lon)?`<div class="line"><span>${esc(t('geo_coord_lbl'))}</span><span class="mono">${info.lat.toFixed(3)}, ${info.lon.toFixed(3)}</span></div>`:'')
+    +(!info.special?`<div class="line"><b>${esc(t('nav_map'))}</b><button class="link" id="openHostMap">${esc(t('geo_open_map'))}</button></div>`:''):'';
   const names=new Map(data.apps.flatMap(a=>a.pids.map(pid=>[pid,a.name])));
   const conns=data.connections.filter(c=>remoteHost(c.remote)===ip);
   $('detailBody').innerHTML=`<p>最近活跃 ${stamp(host.last_at||data.at)} · 当前 TCP 连接 ${host.count} 条</p>
+    ${geoRows}
     <div class="line"><span>实时速度</span><span><b class="rx">↓ ${data.app_error?'—':format(host.rate.rx,true)}</b>　<b class="tx">↑ ${data.app_error?'—':format(host.rate.tx,true)}</b></span></div>
     <div class="line"><span>本次会话累计</span><span><b class="rx">↓ ${data.app_error?'—':format(host.session.rx)}</b>　<b class="tx">↑ ${data.app_error?'—':format(host.session.tx)}</b></span></div>
     <div class="line"><b>历史记录</b><button class="link" id="openHostHistory">查看近 30 天该 IP 流量</button></div>
     <div class="line"><b>关联应用（${host.apps.length}）</b><span>${host.apps.length?host.apps.map(a=>`<button class="link" data-app="${esc(a)}">${esc(a)}</button>`).join('　'):'暂无'}</span></div>
     <div class="line"><b>当前 TCP 连接（${conns.length}）</b><button class="link" id="openHostSockets">筛选该 IP 连接</button></div>
     ${conns.slice(0,12).map(c=>`<div class="line"><span class="path">${esc(names.get(c.pid)||'PID '+c.pid)} · ${esc(c.local)}</span><span class="muted">↔</span><span class="path">${esc(c.remote)}</span></div>`).join('')||'<p>当前无活跃 TCP 连接（UDP 或已结束的会话流量仍已累计）。</p>'}`;
+  if($('openHostMap'))$('openHostMap').onclick=()=>{
+    $('detail').close();
+    if(typeof focusCountryOnMap==='function')focusCountryOnMap(info.code);
+  };
   $('openHostSockets').onclick=()=>{
     $('detail').close();$('search').value=ip;setMode('sockets');go('apps');
   };
@@ -393,6 +428,7 @@ function showSnapshot(name){
 }
 $('detail').onclose=()=>{
   pendingApp='';
+  if(typeof activeHostDetailIp!=='undefined')activeHostDetailIp='';
   if(view!=='apps')post('details:off');
 };
 function firewall(){
@@ -409,6 +445,7 @@ function render(){
   warning($('errors'),[data.network_error,data.storage_error&&('保存失败 · '+data.storage_error),data.setting_error].filter(Boolean).join('　'));
   if(view==='live')live();
   if(view==='apps')browse();
+  if(view==='map'&&typeof renderMap==='function')renderMap();
   if(view==='guard')firewall();
   if(view==='usage')draw();
   $('badge').hidden=!data.alerts.some(a=>a.at>lastRead);
@@ -443,6 +480,7 @@ window.receive=frame=>{
   const changed=!first&&frame.saved!==data.saved;
   data=frame;
   if(frame.icons&&typeof frame.icons==='object')appIcons=frame.icons;
+  if(frame.geo&&typeof mergeGeo==='function')mergeGeo(frame.geo);
   if(reconnect){
     $('pause').disabled=$('liveUnit').disabled=false;
     loadRank();
@@ -466,6 +504,7 @@ window.receive=frame=>{
   if(reconnect&&view==='apps')post('details:on');
   if(pendingApp&&$('detail').open)showSnapshot(pendingApp);
   if(view==='usage'&&(reconnect||changed))loadUsage(true);
+  if(view==='map'&&(reconnect||changed)&&typeof loadMapHistory==='function'&&typeof mapPeriod!=='undefined'&&mapPeriod!=='live')loadMapHistory(true);
   if(view==='guard'&&(reconnect||changed))loadEvents(true);
   if(view==='live'&&(reconnect||changed)){loadRank();loadHome(true);}
   render();
@@ -526,7 +565,7 @@ function bindScrollReveal(el){
   },{passive:true});
 }
 bindScrollReveal(document.querySelector('.workspace'));
-all('.dialog-body,.update-notes').forEach(bindScrollReveal);
+all('.dialog-body,.update-notes,.map-rank-list').forEach(bindScrollReveal);
 if($('sbVersion')){
   $('sbVersion').onclick=()=>{
     go('prefs');

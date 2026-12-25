@@ -17,7 +17,7 @@
     </div>
     <label class="quick-search" title="Ctrl+F">
       <i data-i="search"></i>
-      <input type="search" id="quickSearch" data-i18n-ph="quick_search" placeholder="搜索应用、PID 或远端 IP" aria-label="全局搜索应用或 IP">
+      <input type="search" id="quickSearch" data-i18n-ph="quick_search" placeholder="搜索应用、PID、国家或远端 IP" aria-label="全局搜索应用、国家或 IP">
       <kbd>Ctrl+F</kbd>
     </label>
     <div class="win-controls" aria-label="窗口控制">
@@ -31,6 +31,7 @@
     <nav aria-label="主要功能">
       <button data-view="live" data-i18n="nav_live" aria-current="page">流量总览</button>
       <button data-view="apps" data-i18n="nav_apps">应用与连接</button>
+      <button data-view="map" data-i18n="nav_map">访问地图</button>
       <button data-view="usage" data-i18n="nav_usage">用量分析</button>
       <button data-view="guard" data-i18n="nav_guard">事件与防护<b id="badge" hidden></b></button>
       <button data-view="prefs" id="settings" data-i18n="nav_prefs">设置与诊断<b id="updateNavBadge" class="nav-dot" hidden></b></button>
@@ -149,6 +150,59 @@
     <p class="info" data-i18n="apps_info">显示已建立的 IPv4 / IPv6 TCP 连接及按远端 IP 聚合的下载/上传流量，已过滤本机回环。应用与远端 IP 累计值均从服务启动时算起，含 TCP 与 UDP 收发量。</p>
   </section>
 
+  <section id="map" hidden>
+    <div class="vitals-strip" id="mapVitals">
+      <div class="vital-card"><span class="vital-label"><b class="dot accent"></b><em data-i18n="map_v_countries" style="font-style:normal">覆盖国家 / 地区</em></span><strong id="mapVitalCountries">0</strong><small class="muted" data-i18n="map_v_countries_sub">已识别公网归属地</small></div>
+      <div class="vital-card"><span class="vital-label"><b class="dot blue"></b><em data-i18n="map_v_ips" style="font-style:normal">已解析公网 IP</em></span><strong id="mapVitalIps">0 / 0</strong><small class="muted" data-i18n="map_v_ips_sub">已定位 / 公网远端 IP</small></div>
+      <div class="vital-card"><span class="vital-label"><b class="dot orange"></b><em data-i18n="map_v_top" style="font-style:normal">主要访问国家</em></span><strong id="mapVitalTop" class="map-vital-flag">—</strong><small id="mapVitalTopSub" class="muted">暂无公网记录</small></div>
+      <div class="vital-card"><span class="vital-label"><b class="dot green"></b><em data-i18n="map_v_special" style="font-style:normal">内网 / 代理 IP</em></span><strong id="mapVitalSpecial">0</strong><small id="mapVitalSpecialSub" class="muted" data-i18n="map_special_sub">局域网与虚拟代理地址</small></div>
+    </div>
+    <div class="warning" id="mapGeoHint" hidden>
+      <span id="mapGeoHintText"></span>
+      <button class="link" id="mapOpenGeoPrefs" data-i18n="map_cfg_geo">配置 GeoIP 数据库</button>
+    </div>
+    <div class="map-layout">
+      <article class="map-card">
+        <div class="heading map-head">
+          <div class="segments" id="mapPeriod" role="group" aria-label="地图时间范围">
+            <button aria-pressed="true" data-map-period="live" data-i18n="map_p_live">实时会话</button><button data-map-period="1" data-i18n="p_today">今天</button><button data-map-period="7" data-i18n="p_7d">近 7 天</button><button data-map-period="30" data-i18n="p_30d">近 30 天</button>
+          </div>
+          <div class="controls">
+            <select id="mapMetric" aria-label="地图统计指标">
+              <option value="total" data-i18n="map_m_total">总流量</option>
+              <option value="rx" data-i18n="map_m_rx">下载流量</option>
+              <option value="tx" data-i18n="map_m_tx">上传流量</option>
+              <option value="ips" data-i18n="map_m_ips">IP 数量</option>
+              <option value="speed" data-i18n="map_m_speed">实时速度</option>
+            </select>
+            <button class="outline" id="mapArcsToggle" aria-pressed="true" data-i18n="map_arcs">连接飞线</button>
+            <div class="segments" role="group" aria-label="地图缩放">
+              <button id="mapZoomIn" title="放大" aria-label="放大">+</button><button id="mapZoomOut" title="缩小" aria-label="缩小">−</button><button id="mapZoomReset" data-i18n="map_reset">重置</button>
+            </div>
+          </div>
+        </div>
+        <div class="map-canvas-wrap" id="worldMapWrap">
+          <canvas aria-label="全球 IP 访问分布地图"></canvas>
+          <div class="tip map-tip" id="mapTip" role="status" hidden></div>
+          <div class="map-legend">
+            <span data-i18n="map_low">低</span>
+            <span class="map-grad"></span>
+            <span data-i18n="map_high">高</span>
+            <span class="map-legend-dot"><b class="dot orange"></b><em data-i18n="map_live_dot" style="font-style:normal">活跃传输</em></span>
+          </div>
+        </div>
+        <div class="map-special-strip" id="mapSpecialStrip" hidden></div>
+      </article>
+      <article class="map-side">
+        <div class="heading">
+          <h2 id="mapSideTitle" class="map-side-title" data-i18n="map_rank_title">国家 / 地区排行</h2>
+          <button class="link" id="mapSideBack" data-i18n="map_back" hidden>返回排行</button>
+        </div>
+        <div class="map-rank-list" id="mapRankList"></div>
+      </article>
+    </div>
+  </section>
+
   <section id="usage" hidden>
     <div class="title">
       <h1 data-i18n="usage_title">用量分析</h1>
@@ -240,6 +294,7 @@
     <div class="settings-shell">
       <aside class="settings-nav" id="prefsNav" aria-label="设置分类">
         <button data-pref-sec="sec-display" data-i18n="pref_display" aria-current="true"><i data-i="theme"></i>外观与显示</button>
+        <button data-pref-sec="sec-geoip" data-i18n="pref_geoip"><i data-i="globe"></i>GeoIP 与地图</button>
         <button data-pref-sec="sec-startup" data-i18n="pref_startup"><i data-i="power"></i>启动与后台</button>
         <button data-pref-sec="sec-data" data-i18n="pref_data"><i data-i="bars"></i>数据与历史</button>
         <button data-pref-sec="sec-service" data-i18n="pref_service"><i data-i="gear"></i>服务与诊断</button>
@@ -264,6 +319,42 @@
             <div class="setting-info"><strong data-i18n="lbl_limit">持续上传提醒</strong><small data-i18n="desc_limit">整机上传连续 10 秒达到阈值时提醒，间隔 5 分钟再次提醒；设为 0 关闭</small></div>
             <div class="controls"><span><input id="limit" type="number" step="1" min="0" max="10000" required value="5"> MiB/s</span><button class="primary" id="save" data-i18n="save_settings">保存设置</button></div>
           </div>
+        </div>
+
+        <div class="pref-group" id="sec-geoip">
+          <h2 class="pref-group-title" data-i18n="pref_geoip">GeoIP 与地图</h2>
+          <div class="setting-row">
+            <div class="setting-info"><strong data-i18n="lbl_geo_online">无离线库时启用在线 IP 归属地查询</strong><small data-i18n="desc_geo_online">批量查询公网 IP 的国家、省市、运营商与经纬度并缓存到本地 30 天；内网与虚拟代理 IP 仅本地识别，绝不上传。加载离线 MMDB 后自动完全离线运行</small></div>
+            <input type="checkbox" id="geoOnline" checked>
+          </div>
+          <article id="geoCard">
+            <div class="heading">
+              <div class="perf-title-group">
+                <h2 data-i18n="geo_db_title">离线 GeoIP 数据库（MaxMind MMDB）</h2>
+                <span id="geoBadge" class="pill" hidden></span>
+              </div>
+              <button class="outline" id="geoPickDb" data-i18n="geo_pick">选择本地 .mmdb</button>
+            </div>
+            <div class="update-body">
+              <div id="geoSummary" class="muted" role="status">正在读取 GeoIP 状态...</div>
+              <div id="geoDbPath" class="path" hidden></div>
+              <div id="geoProgress" class="update-progress" hidden>
+                <div class="update-bar" id="geoBar"><b id="geoBarFill"></b></div>
+                <div class="update-progress-meta">
+                  <span id="geoProgressBytes" class="mono"></span>
+                  <span id="geoProgressRate" class="mono"></span>
+                </div>
+              </div>
+              <div id="geoError" class="warning" role="alert" hidden></div>
+            </div>
+            <div class="footer">
+              <button class="outline" id="geoCancelDl" data-i18n="upd_cancel" hidden>取消下载</button>
+              <button class="outline" id="geoClearCache" data-i18n="geo_clear_cache">清空本地缓存</button>
+              <button class="outline danger" id="geoClearDb" data-i18n="geo_clear_db" hidden>移除离线库</button>
+              <button class="outline" id="geoDlCountry" data-i18n="geo_dl_country">下载轻量国家库</button>
+              <button class="primary" id="geoDlCity" data-i18n="geo_dl_city"><i data-i="export"></i>下载完整城市库</button>
+            </div>
+          </article>
         </div>
 
         <div class="pref-group" id="sec-startup">
@@ -365,7 +456,7 @@
             <div class="heading">
               <div class="perf-title-group">
                 <h2 data-i18n="upd_title">GitHub 版本检查与下载</h2>
-                <span id="updateCurrentVer" class="pill accent-pill mono">v0.6.1</span>
+                <span id="updateCurrentVer" class="pill accent-pill mono">v0.7.0</span>
                 <span id="updateBadge" class="pill" hidden></span>
               </div>
               <div class="controls">
@@ -401,7 +492,7 @@
 
 <footer class="statusbar" aria-label="状态栏">
   <div class="status-left">
-    <button id="sbVersion" class="sb-ver mono" data-i18n-title="upd_sb_title" title="点击检查更新"><span id="sbVersionText">v0.6.1</span><b id="sbUpdateDot" class="sb-ver-dot" hidden></b></button>
+    <button id="sbVersion" class="sb-ver mono" data-i18n-title="upd_sb_title" title="点击检查更新"><span id="sbVersionText">v0.7.0</span><b id="sbUpdateDot" class="sb-ver-dot" hidden></b></button>
     <span class="sep"></span>
     <span id="sbApps">应用 0</span>
     <span id="sbHosts">远端 IP 0</span>

@@ -1,8 +1,8 @@
 'use strict';
 const I18N = {
   zh: {
-    nav_live:'流量总览',nav_apps:'应用与连接',nav_usage:'用量分析',nav_guard:'事件与防护',nav_prefs:'设置与诊断',
-    quick_search:'搜索应用、PID 或远端 IP',search_apps:'搜索应用、PID 或 IP 地址',
+    nav_live:'流量总览',nav_apps:'应用与连接',nav_map:'访问地图',nav_usage:'用量分析',nav_guard:'事件与防护',nav_prefs:'设置与诊断',
+    quick_search:'搜索应用、PID、国家或远端 IP',search_apps:'搜索应用、PID、国家、城市或 IP',
     win_pin:'窗口置顶',win_unpin:'取消置顶',win_min:'最小化',win_max:'最大化',win_restore:'还原',win_close:'关闭',
     theme_toggle:'切换浅色 / 深色主题',
     retry:'重新连接',service_diag:'服务诊断',
@@ -35,7 +35,25 @@ const I18N = {
     mon_events:'监测事件',search_events:'搜索事件或应用',
     ev_1d:'今天',ev_7d:'近 7 天',ev_30d:'近 30 天',ev_90d:'近 90 天',ev_3y:'近三年',ev_custom:'自定义',
     ev_all:'全部事件',ev_warn:'仅提醒',ev_info:'仅信息',ev_hint:'选择事件查看相应时段的流量',
-    pref_display:'外观与显示',pref_startup:'启动与后台',pref_data:'数据与历史',pref_service:'服务与诊断',pref_update:'软件更新',
+    pref_display:'外观与显示',pref_geoip:'GeoIP 与地图',pref_startup:'启动与后台',pref_data:'数据与历史',pref_service:'服务与诊断',pref_update:'软件更新',
+    lbl_geo_online:'无离线库时启用在线 IP 归属地查询',desc_geo_online:'批量查询公网 IP 的国家、省市、运营商与经纬度并缓存到本地 30 天；内网与虚拟代理 IP 仅本地识别，绝不上传。加载离线 MMDB 后自动完全离线运行',
+    geo_db_title:'离线 GeoIP 数据库（MaxMind MMDB）',geo_pick:'选择本地 .mmdb',geo_clear_cache:'清空本地缓存',geo_clear_db:'移除离线库',
+    geo_dl_country:'下载轻量国家库',geo_dl_city:'下载完整城市库',
+    geo_badge_mmdb:'离线 MMDB',geo_badge_online:'在线 + 本地缓存',geo_badge_local:'仅内网识别',geo_badge_dl:'正在下载',
+    geo_sum_mmdb:'已加载离线库 {0}（{1} · {2}），所有查询 100% 本地完成。',
+    geo_sum_online:'使用在线批量查询与本地缓存（已缓存 {0} 个公网 IP）。可下载离线 MMDB 获得零延迟完全离线解析。',
+    geo_sum_local:'在线查询已关闭且未加载离线库，当前仅识别内网与虚拟代理 IP。',
+    map_v_countries:'覆盖国家 / 地区',map_v_countries_sub:'已识别公网归属地',
+    map_v_ips:'已解析公网 IP',map_v_ips_sub:'已定位 / 公网远端 IP',
+    map_v_top:'主要访问国家',map_no_public:'暂无公网归属记录',
+    map_v_special:'内网 / 代理 IP',map_special_sub:'局域网与虚拟代理地址',
+    map_cfg_geo:'配置 GeoIP 数据库',map_hint_offline:'当前有 {0} 个公网 IP 尚未解析，可开启在线查询或下载离线 MMDB 数据库。',
+    map_hint_resolving:'正在后台批量解析剩余 {0} 个公网 IP 归属地，完成后自动刷新地图...',
+    map_p_live:'实时会话',map_m_total:'总流量',map_m_rx:'下载流量',map_m_tx:'上传流量',map_m_ips:'IP 数量',map_m_speed:'实时速度',
+    map_arcs:'连接飞线',map_reset:'重置',map_low:'低',map_high:'高',map_live_dot:'活跃传输',
+    map_rank_title:'国家 / 地区排行',map_back:'返回排行',map_empty:'暂无可展示的国家访问数据',
+    map_local_label:'本机 / 虚拟地址：',map_tip_ips:'远端 IP',map_tip_live:'实时速度',
+    geo_country_lbl:'国家 / 地区',geo_region_lbl:'区域 / 城市',geo_isp_lbl:'运营商 / 组织',geo_coord_lbl:'经纬度坐标',geo_open_map:'在访问地图中定位',
     lbl_auto_update:'启动时自动检查更新',desc_auto_update:'仅在启用后查询 GitHub Releases 最新版本号，不会自动下载或安装',
     upd_title:'GitHub 版本检查与下载',upd_github:'GitHub 发布页',upd_check:'检查更新',upd_checking:'正在检查...',
     upd_download:'下载最新安装包',upd_redownload:'重新下载安装包',upd_cancel:'取消下载',upd_folder:'打开所在文件夹',upd_install:'立即运行安装程序',
@@ -105,8 +123,8 @@ const I18N = {
     unit_minute:'分钟',unit_hour:'小时',unit_day:'日',unit_month:'月'
   },
   en: {
-    nav_live:'Overview',nav_apps:'Apps & IPs',nav_usage:'Usage',nav_guard:'Events & Firewall',nav_prefs:'Settings',
-    quick_search:'Search app, PID, or remote IP',search_apps:'Search app, PID, or IP address',
+    nav_live:'Overview',nav_apps:'Apps & IPs',nav_map:'World Map',nav_usage:'Usage',nav_guard:'Events & Firewall',nav_prefs:'Settings',
+    quick_search:'Search app, PID, country, or IP',search_apps:'Search app, PID, country, city, or IP',
     win_pin:'Always on top',win_unpin:'Unpin window',win_min:'Minimize',win_max:'Maximize',win_restore:'Restore',win_close:'Close',
     theme_toggle:'Toggle Light / Dark theme',
     retry:'Reconnect',service_diag:'Diagnostics',
@@ -139,7 +157,25 @@ const I18N = {
     mon_events:'Monitor Events',search_events:'Search events or apps',
     ev_1d:'Today',ev_7d:'7 Days',ev_30d:'30 Days',ev_90d:'90 Days',ev_3y:'3 Years',ev_custom:'Custom',
     ev_all:'All Events',ev_warn:'Warnings',ev_info:'Info',ev_hint:'Click an event to inspect traffic around that time',
-    pref_display:'Appearance',pref_startup:'Startup & Tray',pref_data:'Data & Retention',pref_service:'Service & Diagnostics',pref_update:'Updates',
+    pref_display:'Appearance',pref_geoip:'GeoIP & Map',pref_startup:'Startup & Tray',pref_data:'Data & Retention',pref_service:'Service & Diagnostics',pref_update:'Updates',
+    lbl_geo_online:'Online IP geolocation when no offline DB is loaded',desc_geo_online:'Batch-resolves public IP country, region, city, ISP, and coordinates with a 30-day local cache. Private/LAN/TUN IPs are always classified locally and never sent. Loading an offline MMDB disables online lookups automatically.',
+    geo_db_title:'Offline GeoIP Database (MaxMind MMDB)',geo_pick:'Select Local .mmdb',geo_clear_cache:'Clear Cache',geo_clear_db:'Remove DB',
+    geo_dl_country:'Download Country DB',geo_dl_city:'Download City DB',
+    geo_badge_mmdb:'Offline MMDB',geo_badge_online:'Online + Cache',geo_badge_local:'Local Only',geo_badge_dl:'Downloading',
+    geo_sum_mmdb:'Loaded offline DB {0} ({1} · {2}). All lookups run 100% offline.',
+    geo_sum_online:'Using batch online lookup with local cache ({0} public IPs cached). Download an MMDB for 100% offline resolution.',
+    geo_sum_local:'Online lookup is off and no MMDB is loaded. Only private/LAN/TUN IPs are classified.',
+    map_v_countries:'Countries / Regions',map_v_countries_sub:'Resolved public destinations',
+    map_v_ips:'Resolved Public IPs',map_v_ips_sub:'Located / total public IPs',
+    map_v_top:'Top Destination',map_no_public:'No public IP records yet',
+    map_v_special:'LAN / Proxy IPs',map_special_sub:'Local & virtual tunnel addresses',
+    map_cfg_geo:'Configure GeoIP',map_hint_offline:'{0} public IPs are unresolved. Enable online lookup or download an offline MMDB.',
+    map_hint_resolving:'Resolving remaining {0} public IPs in background...',
+    map_p_live:'Live Session',map_m_total:'Total Traffic',map_m_rx:'Downloaded',map_m_tx:'Uploaded',map_m_ips:'IP Count',map_m_speed:'Live Speed',
+    map_arcs:'Flow Arcs',map_reset:'Reset',map_low:'Low',map_high:'High',map_live_dot:'Active Transfer',
+    map_rank_title:'Top Countries',map_back:'All Countries',map_empty:'No country traffic data to display',
+    map_local_label:'Local / Virtual:',map_tip_ips:'Remote IPs',map_tip_live:'Live Speed',
+    geo_country_lbl:'Country / Region',geo_region_lbl:'State / City',geo_isp_lbl:'ISP / Org',geo_coord_lbl:'Coordinates',geo_open_map:'Locate on Map',
     lbl_auto_update:'Check for updates on startup',desc_auto_update:'Queries GitHub Releases for the latest version on launch; never downloads or installs automatically',
     upd_title:'GitHub Releases Update',upd_github:'GitHub Releases',upd_check:'Check for Updates',upd_checking:'Checking...',
     upd_download:'Download Installer',upd_redownload:'Re-download Installer',upd_cancel:'Cancel Download',upd_folder:'Show in Folder',upd_install:'Run Installer Now',
@@ -245,6 +281,7 @@ function applyLang(){
   if(typeof buildRetentionInputs==='function')buildRetentionInputs();
   if(typeof diagnostics==='function')diagnostics();
   if(typeof renderUpdate==='function')renderUpdate();
+  if(typeof renderGeoSettings==='function')renderGeoSettings();
   if(typeof renderStatusBar==='function')renderStatusBar();
   if(typeof render==='function'&&typeof data!=='undefined'&&data)render();
 }

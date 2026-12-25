@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'), path=require('node:path');
 const repo=process.argv[2]||path.resolve(__dirname,'../..');
 const dir=path.join(repo,'ui');
-const code=['i18n.js','app.js','charts.js','reports.js'].map(f=>fs.readFileSync(path.join(dir,f),'utf8')).join('\n');
+const code=['i18n.js','world-map-data.js','app.js','charts.js','map.js','reports.js'].map(f=>fs.readFileSync(path.join(dir,f),'utf8')).join('\n');
 const html=fs.readFileSync(path.join(dir,'index.html'),'utf8').replace('/*STYLE*/','').replace('/*SCRIPT*/',code);
 const messages=[],errors=[];
 const {VirtualConsole}=require('jsdom');
@@ -56,15 +56,30 @@ try{
   assert.ok($('results').querySelector('.mark'));
   w.receive({...next,seq:5,icons:{'example.exe':'data:image/png;base64,'+'A'.repeat(6000)}});
   assert.equal($('results').querySelector('img.app-icon'),null);
-  // Remote IP (hosts) live view and historical query switching.
-  w.receive({...next,seq:6,hosts:[{ip:'93.184.216.34',count:2,apps:['Example.exe'],rate:{rx:2048,tx:512},session:{rx:8192,tx:4096},last_at:now}]});
+  // Remote IP (hosts) live view, GeoIP country badge before IP, World Map, and historical query switching.
+  w.receive({...next,seq:6,
+    hosts:[
+      {ip:'93.184.216.34',count:2,apps:['Example.exe'],rate:{rx:2048,tx:512},session:{rx:8192,tx:4096},last_at:now},
+      {ip:'192.168.0.103',count:1,apps:['Example.exe'],rate:{rx:100,tx:50},session:{rx:500,tx:200},last_at:now}
+    ],
+    geo:{
+      '93.184.216.34':{code:'US',zh:'美国',en:'United States',region:'California',city:'Los Angeles',isp:'Edgecast',lat:34.05,lon:-118.24},
+      '192.168.0.103':{code:'LAN',zh:'内网',en:'LAN',region:'局域网私有地址',special:true}
+    }
+  });
   click('[data-mode="hosts"]');
-  assert.match($('results').textContent,/93\.184\.216\.34/);
-  assert.match($('count').textContent,/1 个远端 IP/);
+  assert.match($('results').textContent,/美国.*93\.184\.216\.34/);
+  assert.match($('results').textContent,/内网.*192\.168\.0\.103/);
+  assert.match($('count').textContent,/2 个远端 IP/);
+  click('[data-view="map"]');
+  assert.equal($('map').hidden,false);
+  assert.equal($('mapVitalCountries').textContent,'1');
+  assert.equal($('mapVitalSpecial').textContent,'1');
+  assert.match($('mapRankList').textContent,/美国/);
   click('[data-view="usage"]');click('[data-kind="hosts"]');
   const hostQ=query();assert.equal(hostQ.kind,'hosts');
   w.queryResult(hostQ.id,{buckets:[],apps:[],hosts:[{name:'93.184.216.34',rx:8192,tx:4096}],total:{rx:8192,tx:4096},granularity:'day',covered_ms:60000,app_ms:60000,lost:0,more:false,adapters:['nic-1'],legacy:false},null);
-  assert.match($('historyApps').textContent,/93\.184\.216\.34/);
+  assert.match($('historyApps').textContent,/美国.*93\.184\.216\.34/);
   assert.equal(errors.length,0,errors.map(e=>e.message).join(';'));
-  console.log('PASS: homepage switch/range, out-of-order reply, historical adapter, detail transfer, return to live, startup opt-in/disable, icon cache/fallback/unsafe URI.');
+  console.log('PASS: homepage switch/range, out-of-order reply, historical adapter, detail transfer, return to live, startup opt-in/disable, icon cache/fallback/unsafe URI, GeoIP country badges & world map.');
 }finally{w.close();}

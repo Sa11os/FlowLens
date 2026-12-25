@@ -17,7 +17,10 @@ use std::{
     os::windows::process::CommandExt,
     path::PathBuf,
     process::{Command as Process, Stdio},
-    sync::mpsc::{self, Receiver, RecvTimeoutError},
+    sync::{
+        Arc,
+        mpsc::{self, Receiver, RecvTimeoutError},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -277,6 +280,7 @@ struct Desktop {
     settings: Option<Settings>,
     details: Details,
     icons: Option<crate::icons::DesktopIcons>,
+    geo: crate::geoip::FrameGeoEnricher,
     previous: Bookmark,
     last: Bookmark,
     away: Value,
@@ -285,7 +289,7 @@ struct Desktop {
     last_saved: Instant,
 }
 impl Desktop {
-    fn new(root: PathBuf, endpoint: Endpoint) -> Self {
+    fn new(root: PathBuf, endpoint: Endpoint, geoip: Arc<crate::geoip::GeoIpManager>) -> Self {
         let bookmark = root.join(format!("last-{}.json", endpoint.mode()));
         let prefs = monitor::read(&root.join("preferences.json"))
             .or_else(|| monitor::read(&root.join("settings.json")))
@@ -319,6 +323,7 @@ impl Desktop {
             settings: None,
             details: Details::default(),
             icons,
+            geo: crate::geoip::FrameGeoEnricher::new(geoip),
             previous,
             last: Bookmark::default(),
             away: Value::Null,
@@ -354,6 +359,7 @@ impl Desktop {
         if let Some(icons) = &mut self.icons {
             icons.update(&mut v);
         }
+        self.geo.update(&mut v);
         v["settings"]["bits"] = json!(self.prefs.bits);
         v["prefs"] = json!(self.prefs);
         v["away"] = self.away.clone();
@@ -476,6 +482,7 @@ pub enum Command {
 pub fn run(
     root: PathBuf,
     endpoint: Endpoint,
+    geoip: Arc<crate::geoip::GeoIpManager>,
     rx: Receiver<Command>,
     emit: impl Fn(crate::Message) -> bool + Send + Clone + 'static,
 ) {
@@ -483,16 +490,20 @@ pub fn run(
     let output = emit.clone();
     let source = endpoint.clone();
     let base = root.clone();
+    let query_geo = Arc::clone(&geoip);
     thread::spawn(move || {
         while let Ok(msg) = queries.recv() {
             if !output(crate::Message::Script(reports::respond(
-                &source, &base, &msg,
+                &source,
+                &base,
+                Some(&query_geo),
+                &msg,
             ))) {
                 break;
             }
         }
     });
-    let mut client = Desktop::new(root, endpoint);
+    let mut client = Desktop::new(root, endpoint, geoip);
     let mut next = Instant::now() + Duration::from_secs(45);
     loop {
         match rx.recv_timeout(next.saturating_duration_since(Instant::now())) {

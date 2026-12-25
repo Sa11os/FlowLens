@@ -42,6 +42,13 @@ window.queryResult=(id,result,error)=>{
     }else if(kind==='rank'){
       rank={query:entry.q,result,error};
       if(view==='live'&&!homeDays&&$('rankBy').value==='chart')displayRank();
+    }else if(kind==='map'){
+      if(result?.geo&&typeof mergeGeo==='function')mergeGeo(result.geo);
+      if(typeof mapHistory!=='undefined')mapHistory={period:mapPeriod,result,error};
+      if(result?.hosts?.length&&typeof requestMissingGeo==='function'){
+        requestMissingGeo(result.hosts.map(r=>r.name));
+      }
+      if(view==='map'&&typeof renderMap==='function')renderMap();
     }else if(kind==='events'){
       if(error||!result)ink($('events'),empty(error||'读取事件失败'));
       else renderEvents(result,entry.q);
@@ -217,7 +224,9 @@ function renderUsage(result,q){
   $('histRange').textContent=old?'应用按日记录':adapter?'':(q.kind==='hosts'?'按远端 IP 统计 · ':'')+'采集 '+duration(result.app_ms)+(result.lost?' · 事件丢失 '+result.lost:'');
   $('appSearch').disabled=Boolean(adapter);
   const isHost=q.kind==='hosts';
+  if(isHost&&result.geo&&typeof mergeGeo==='function')mergeGeo(result.geo);
   const rows=isHost?(result.hosts||[]):result.apps;
+  if(isHost&&rows.length&&typeof requestMissingGeo==='function')requestMissingGeo(rows.map(r=>r.name));
   const note=adapter?(isHost?'远端 IP 归因基于整机事件，请切回整机自动汇总。':'应用归因基于整机事件，请切回整机自动汇总。'):
     old&&isHost?'旧版独立记录不包含远端 IP 统计。':
     old&&q.start_ms?'旧版应用用量按日保存，请选择完整自然日。':
@@ -381,6 +390,7 @@ function applyTheme(){
   document.documentElement.classList.toggle('dark',isDark);
   post('theme:'+(isDark?'dark':'light'));
   draw();
+  if(view==='map'&&typeof drawWorldMap==='function')drawWorldMap();
 }
 function savePrefs(){request('prefs',{theme:$('theme').value,lang:$('lang')?$('lang').value:'auto',read:lastRead,close_to_tray:$('closeAction').value==='tray',auto_update:Boolean($('autoUpdate')?.checked)});}
 $('theme').onchange=()=>{applyTheme();savePrefs();};
@@ -433,6 +443,7 @@ function diagnostics(){
     if($(id))$(id).disabled=!connected;
   }
   renderArchive();
+  if(typeof renderGeoSettings==='function')renderGeoSettings();
 }
 let archiveDraft={enabled:false,targets:[],keep_daily_hot:true,require_all_mirrors:true,archive_logs:true};
 let archiveDirty=false;
@@ -517,6 +528,7 @@ function addArchivePath(raw){
   archiveDirty=true;
   if($('archivePathInput'))$('archivePathInput').value='';
   renderArchive();
+  if(typeof renderGeoSettings==='function')renderGeoSettings();
 }
 window.archiveFolderPicked=path=>{
   if(path)addArchivePath(path);
@@ -531,6 +543,7 @@ if($('archiveTargets'))$('archiveTargets').onclick=e=>{
   archiveDraft.targets=archiveDraft.targets.filter((_,i)=>i!==idx);
   archiveDirty=true;
   renderArchive();
+  if(typeof renderGeoSettings==='function')renderGeoSettings();
 };
 for(const [id,key] of [['archiveEnabled','enabled'],['archiveKeepDailyHot','keep_daily_hot'],['archiveRequireAll','require_all_mirrors'],['archiveLogs','archive_logs']]){
   if($(id))$(id).onchange=()=>{

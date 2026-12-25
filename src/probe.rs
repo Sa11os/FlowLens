@@ -156,7 +156,12 @@ pub fn run(seconds: u64) -> Result<()> {
         !usage["buckets"].as_array().context("历史为空")?.is_empty(),
         "历史时间桶缺失"
     );
-    let _ = crate::reports::respond(&host.endpoint, &host.dir, r#"export:{"kind":"usage"}"#);
+    let _ = crate::reports::respond(
+        &host.endpoint,
+        &host.dir,
+        None,
+        r#"export:{"kind":"usage"}"#,
+    );
     let exported = fs::read_dir(host.dir.join("Exports"))?
         .next()
         .context("未生成 CSV")??
