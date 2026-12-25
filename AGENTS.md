@@ -14,8 +14,9 @@
   - **MINOR（`x.Y+1.0`）**：新增面向用户的功能（例如远端 IP 流量记录、系统托盘后台运行、首页历史视图、EXE 安装包等）。
   - **MAJOR（`X+1.0.0`）**：破坏性变更（协议/数据库不兼容升级或正式 1.0 里程碑）。
 - **触发时机**：
-  - 每次执行 `.\packaging\Build.ps1` 构建新安装包，或向 `master` 合并一组新的功能/修复前，**必须**检查自上一个版本标签/发布以来是否有代码变更；若有变更，必须先递增版本号并更新 [CHANGELOG.md](CHANGELOG.md)，再构建与提交。
-  - 同一需求下的连续本地调试可以共用即将发布的新版本号，但**一旦产出已交付/已提交的发布版本，下一轮改动必须递增版本号**。
+  - 仅在准备发布新版本（执行 `tag` 发版流程或用户明确要求本地构建安装包）前，检查自上一个版本标签以来的变更，递增版本号并更新 [CHANGELOG.md](CHANGELOG.md)。
+  - **未分配 `tag` 的日常开发/修复提交不需要在本地执行发布构建或生成安装包 `.exe`**；正式安装包由推送 `v*` 标签后触发的 GitHub Actions 自动构建发布，除非用户明确要求本地打包测试。
+  - 同一需求下的连续本地调试可以共用即将发布的新版本号，但**一旦产出已打标发布的版本，下一轮发布必须递增版本号**。
 
 ## 2. 变更日志与 Git 标签
 
@@ -35,11 +36,13 @@
   - `dist/latest/`：始终仅保留**当前最新版本**的 `FlowLens-Setup-<version>-x64.exe` 与 `SHA256SUMS.txt`，旧版本自动清理不堆积。
 - 自检与测试临时目录（如 `--smoke` / `--cycle`）必须写入系统临时目录（`%TEMP%\FlowLens-probe\`）并在退出时自动清理。
 
-## 4. 安全边界与发布前验证
+## 4. 安全边界与提交前验证
 
 - 禁止破坏 `src/host.rs` 与 `packaging/Common.ps1` 约定的受保护安装目录 ACL 与服务权限隔离。
-- 构建安装包或提交前必须通过：
+- 日常提交前必须通过：
   1. `cargo fmt --all -- --check`
   2. `cargo test --locked`
   3. 涉及前端或桌面窗口改动时运行 `cargo run --locked -- --smoke`
-  4. 构建发布包使用 `.\packaging\Build.ps1`（产物输出至 `dist/releases/v<version>/` 与 `dist/latest/`）
+- **构建策略**：
+  - 未分配 `tag` 的普通提交**不执行** `cargo build --release` 或 `.\packaging\Build.ps1` 构建安装包 `.exe`。
+  - 仅当用户明确要求本地打包时，才运行 `.\packaging\Build.ps1`（产物输出至 `dist/releases/v<version>/` 与 `dist/latest/`）；正式发版优先通过 `tag` 触发 GitHub Actions 自动构建与发布。
