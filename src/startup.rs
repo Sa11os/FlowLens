@@ -7,14 +7,16 @@ use windows_sys::{
     Win32::{
         Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS},
         System::Registry::{
-            HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW,
-            RegSetKeyValueW,
+            HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_BINARY, RRF_RT_REG_SZ, RegDeleteKeyValueW,
+            RegGetValueW, RegSetKeyValueW,
         },
     },
     core::{PCWSTR, w},
 };
 
 const RUN: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+const APPROVED: PCWSTR =
+    w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run");
 const NAME: PCWSTR = w!("FlowLens");
 
 #[derive(Default, Serialize)]
@@ -82,6 +84,29 @@ fn read() -> Result<Option<Vec<u16>>> {
     Ok(Some(buffer))
 }
 
+fn approved_disabled(bytes: &[u8]) -> bool {
+    // Windows StartupApproved\Run stores a 12-byte structure where an odd
+    // leading byte (typically 0x03) marks the entry disabled by the user.
+    bytes.first().is_some_and(|b| b & 1 == 1)
+}
+
+fn disabled_by_windows() -> bool {
+    let mut buffer = [0u8; 32];
+    let mut size = buffer.len() as u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            APPROVED,
+            NAME,
+            RRF_RT_REG_BINARY,
+            null_mut(),
+            buffer.as_mut_ptr().cast(),
+            &mut size,
+        )
+    };
+    status == ERROR_SUCCESS && approved_disabled(&buffer[..(size as usize).min(buffer.len())])
+}
+
 fn query() -> Result<State> {
     let path = installed()?;
     let normal = command(&path, false)?;
@@ -89,12 +114,18 @@ fn query() -> Result<State> {
     let value = read()?;
     let silent = value.as_ref() == Some(&quiet);
     let enabled = silent || value.as_ref() == Some(&normal);
+    let error = if value.is_some() && !enabled {
+        Some("存在旧版或其他启动项，重新保存可更新为当前安装。".into())
+    } else if enabled && disabled_by_windows() {
+        Some("当前账户已写入自启项，但已在 Windows「启动应用」中禁用。".into())
+    } else {
+        None
+    };
     Ok(State {
         available: true,
         enabled,
         silent,
-        error: (value.is_some() && !enabled)
-            .then(|| "存在旧版或其他启动项，重新保存可更新为当前安装。".into()),
+        error,
     })
 }
 
@@ -160,5 +191,11 @@ mod tests {
         );
         assert!(command(Path::new("FlowLens.exe"), false).is_err());
         Ok(())
+    }
+    #[test]
+    fn startup_approved_flag_distinguishes_enabled_and_disabled() {
+        assert!(!approved_disabled(&[]));
+        assert!(!approved_disabled(&[0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
+        assert!(approved_disabled(&[0x03, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
     }
 }

@@ -273,6 +273,9 @@ fn window_with_startup(
                             "window.startupState({})",
                             serde_json::json!(startup::state())
                         ));
+                        if result.is_ok() {
+                            let _ = web.evaluate_script("toast('启动选项已保存')");
+                        }
                         result.map_err(|e| e.to_string())
                     }
                     "monitor" if !smoke => protection::open_monitor(),

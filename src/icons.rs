@@ -100,6 +100,8 @@ fn render(icon: HICON) -> Option<Vec<u8>> {
             DeleteDC(dc);
             return None;
         }
+        SetStretchBltMode(dc, HALFTONE as i32);
+        SetBrushOrgEx(dc, 0, 0, null_mut());
         let draw = |background: u8| -> Option<Vec<u8>> {
             // DIB is exclusively owned by this DC; flush between CPU and GDI.
             GdiFlush();
@@ -130,20 +132,18 @@ fn render(icon: HICON) -> Option<Vec<u8>> {
     }
 }
 
+/// Caller must have already verified `local_executable(path)`.
 fn extract(path: &str) -> Option<String> {
-    if !local_executable(path) {
-        return None;
-    }
     let wide = path.encode_utf16().chain(Some(0)).collect::<Vec<_>>();
-    let mut raw = null_mut();
-    let count = unsafe { ExtractIconExW(wide.as_ptr(), 0, null_mut(), &mut raw, 1) };
-    if raw.is_null() {
+    let mut large = null_mut();
+    let mut small = null_mut();
+    let count = unsafe { ExtractIconExW(wide.as_ptr(), 0, &mut large, &mut small, 1) };
+    let large = (!large.is_null()).then_some(OwnedIcon(large));
+    let small = (!small.is_null()).then_some(OwnedIcon(small));
+    if count == 0 || count == u32::MAX {
         return None;
     }
-    let icon = OwnedIcon(raw);
-    if count != 1 {
-        return None;
-    }
+    let icon = large.or(small)?;
     encode(&render(icon.0)?)
 }
 

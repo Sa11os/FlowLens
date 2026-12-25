@@ -1,6 +1,7 @@
 // Same production implementation; the Windows-only extraction is not part of
 // this harness.
 #![cfg(test)]
+#![allow(dead_code, unused_imports)]
 #[path = "../../../src/icons/pixels.rs"]
 mod pixels;
 
