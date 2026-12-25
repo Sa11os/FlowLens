@@ -1,0 +1,143 @@
+name: Release (Ubuntu -> Windows x64)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build Windows x64 Installer on Ubuntu
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read version from Cargo.toml and verify tag
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(awk -F'"' '/^version *= *"/ {print $2; exit}' Cargo.toml)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Package version: $VERSION"
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" ]]; then
+            if [[ "$GITHUB_REF_NAME" != "v$VERSION" ]]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match Cargo.toml version v$VERSION"
+              exit 1
+            fi
+          fi
+
+      - name: Install MinGW-w64 cross toolchain and zip
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-mingw-w64-x86-64 \
+            binutils-mingw-w64-x86-64 \
+            zip
+
+      - name: Setup Rust stable with Windows GNU target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+          targets: x86_64-pc-windows-gnu
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Format, portable unit tests, and Windows cross-check
+        run: |
+          cargo fmt --all -- --check
+          cargo test --locked --manifest-path tests/portable-icons/Cargo.toml
+          cargo check --locked --target x86_64-pc-windows-gnu --tests
+
+      - name: Cross-compile FlowLens release binary (x86_64-pc-windows-gnu)
+        run: |
+          cargo build --release --locked --target x86_64-pc-windows-gnu
+          mkdir -p target/release
+          cp target/x86_64-pc-windows-gnu/release/flowlens.exe target/release/flowlens.exe
+          file target/release/flowlens.exe
+
+      - name: Build portable ZIP package
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          RELEASE_DIR="dist/releases/v${VERSION}"
+          STAGE_DIR="$(mktemp -d)"
+          mkdir -p "$RELEASE_DIR"
+          cp target/release/flowlens.exe "$STAGE_DIR/flowlens.exe"
+          for f in Install.bat Uninstall.bat Prompt.ps1 Common.ps1 Install.ps1 Uninstall.ps1 Usage.md; do
+            cp "packaging/$f" "$STAGE_DIR/$f"
+          done
+          (cd "$STAGE_DIR" && zip -9 -r "$GITHUB_WORKSPACE/$RELEASE_DIR/FlowLens-${VERSION}-win-x64.zip" .)
+          rm -rf "$STAGE_DIR"
+
+      - name: Build Inno Setup EXE installer via Docker (amake/innosetup)
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          RELEASE_DIR="dist/releases/v${VERSION}"
+          mkdir -p "$RELEASE_DIR"
+          chmod -R a+rwX dist
+          docker run --rm -i \
+            -v "${GITHUB_WORKSPACE}:/work" \
+            amake/innosetup \
+            "/DAppVersion=${VERSION}" \
+            packaging/FlowLens.iss
+          ls -lh "${RELEASE_DIR}/FlowLens-Setup-${VERSION}-x64.exe"
+
+      - name: Generate SHA256SUMS.txt
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          RELEASE_DIR="dist/releases/v${VERSION}"
+          (
+            cd "$RELEASE_DIR"
+            sha256sum "FlowLens-Setup-${VERSION}-x64.exe" "FlowLens-${VERSION}-win-x64.zip" > SHA256SUMS.txt
+            cat SHA256SUMS.txt
+          )
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: FlowLens-v${{ steps.meta.outputs.version }}-win-x64
+          path: |
+            dist/releases/v${{ steps.meta.outputs.version }}/FlowLens-Setup-${{ steps.meta.outputs.version }}-x64.exe
+            dist/releases/v${{ steps.meta.outputs.version }}/FlowLens-${{ steps.meta.outputs.version }}-win-x64.zip
+            dist/releases/v${{ steps.meta.outputs.version }}/SHA256SUMS.txt
+
+      - name: Extract release notes from CHANGELOG.md
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          awk -v ver="## [${VERSION}]" '
+            index($0, ver) == 1 { found=1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          if [[ ! -s release-notes.md ]]; then
+            echo "FlowLens v${VERSION} Windows x64 release." > release-notes.md
+          fi
+          cat release-notes.md
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: FlowLens v${{ steps.meta.outputs.version }}
+          body_path: release-notes.md
+          files: |
+            dist/releases/v${{ steps.meta.outputs.version }}/FlowLens-Setup-${{ steps.meta.outputs.version }}-x64.exe
+            dist/releases/v${{ steps.meta.outputs.version }}/FlowLens-${{ steps.meta.outputs.version }}-win-x64.zip
+            dist/releases/v${{ steps.meta.outputs.version }}/SHA256SUMS.txt

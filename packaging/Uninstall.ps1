@@ -16,6 +16,7 @@ Assert-FlowLensDirectory $DataDir
 $service = Get-Service -Name FlowLens
 try { $running = $service.Status -eq 'Running' } finally { $service.Dispose() }
 Set-FlowLensServiceState $false
+Stop-FlowLensDesktop
 try {
     Assert-FlowLensIdle
     Invoke-FlowLensServiceTool @('delete','FlowLens')

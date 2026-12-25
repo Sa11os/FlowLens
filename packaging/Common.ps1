@@ -199,6 +199,39 @@ function Open-FlowLensMaintenance {
     return [IO.File]::Open($path, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
 }
 
+function Stop-FlowLensDesktop {
+    # Gracefully stop desktop UI processes launched from the protected install
+    # directory so upgrades and uninstalls succeed even when minimized to tray.
+    $targets = @('FlowLens.exe', 'FlowLens.Admin.exe') | ForEach-Object { Join-Path $ProgramDir $_ }
+    $procs = Get-Process -Name 'FlowLens', 'FlowLens.Admin' -ErrorAction SilentlyContinue
+    $matched = @()
+    foreach ($p in $procs) {
+        try {
+            if ($p.Id -eq $PID) { continue }
+            $path = $p.MainModule.FileName
+            if ($path -and ($targets -contains $path)) {
+                $matched += $p
+                try { [void]$p.CloseMainWindow() } catch {}
+            }
+        } catch {
+            # Process may have already exited or be inaccessible.
+        }
+    }
+    if (-not $matched.Count) { return }
+    $deadline = (Get-Date).AddSeconds(3)
+    while ((Get-Date) -lt $deadline) {
+        $alive = @($matched | Where-Object { -not $_.HasExited })
+        if (-not $alive.Count) { return }
+        Start-Sleep -Milliseconds 150
+    }
+    foreach ($p in $matched) {
+        try {
+            if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+        } catch {}
+    }
+    Start-Sleep -Milliseconds 250
+}
+
 function Assert-FlowLensIdle {
     foreach ($name in $Binaries) {
         $exe = Join-Path $ProgramDir $name

@@ -50,6 +50,7 @@ try {
         try { $running = $service.Status -eq 'Running' } finally { $service.Dispose() }
         Set-FlowLensServiceState $false
     }
+    Stop-FlowLensDesktop
     $guard = Open-FlowLensMaintenance
     Assert-FlowLensIdle
     # With the collector stopped and its lock held, include the WAL and any

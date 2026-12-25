@@ -1,5 +1,5 @@
 ﻿#ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #define AppVersion "0.4.0"
 #endif
 
 [Setup]
@@ -13,67 +13,71 @@ DefaultGroupName=FlowLens
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 DisableReadyPage=no
+#if VER >= 0x06030000
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+#else
+ArchitecturesAllowed=x64
+ArchitecturesInstallIn64BitMode=x64
+#endif
 PrivilegesRequired=admin
-CloseApplications=yes
-CloseApplicationsFilter=*.exe
+; Old FlowLens desktop instances (including tray-minimized ones) are closed
+; cleanly by Stop-FlowLensDesktop inside Install.ps1 during PrepareToInstall.
+CloseApplications=no
 RestartApplications=no
+ShowLanguageDialog=auto
+LanguageDetectionMethod=uilanguage
 WizardStyle=modern
 SetupIconFile=FlowLens.ico
 UninstallDisplayIcon={app}\FlowLens.ico
 UninstallDisplayName=FlowLens
 Compression=lzma2/ultra64
 SolidCompression=yes
-OutputDir=..\target
+OutputDir=..\dist\releases\v{#AppVersion}
 OutputBaseFilename=FlowLens-Setup-{#AppVersion}-x64
 
 [Languages]
-Name: "zhcn"; MessagesFile: "compiler:Default.isl"
+Name: "zhcn"; MessagesFile: "ChineseSimplified.isl"
+Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [Messages]
-SetupAppTitle=FlowLens 安装程序
-SetupWindowTitle=FlowLens {#AppVersion} 安装程序
-UninstallAppTitle=卸载 FlowLens
-UninstallAppFullTitle=卸载 FlowLens {#AppVersion}
-ButtonNext=下一步(&N) >
-ButtonBack=< 上一步(&B)
-ButtonInstall=立即安装(&I)
-ButtonFinish=完成(&F)
-ButtonCancel=取消
-ButtonYes=是(&Y)
-ButtonNo=否(&N)
-WelcomeLabel1=欢迎使用 FlowLens 安装向导
-WelcomeLabel2=本程序将在您的计算机上安装 [name/ver]（包含后台流量采集服务与桌面界面）。%n%n安装目录固定为 Program Files\FlowLens 以保障系统服务权限隔离。升级安装会保留现有历史记录与设置。%n%n建议先关闭正在运行的 FlowLens 窗口后再继续。
-ReadyLabel1=安装程序已准备好在您的计算机上安装 [name]。
-ReadyLabel2a=点击“立即安装”开始安装，或点击“上一步”返回。
-ReadyLabel2b=点击“立即安装”开始安装。
-InstallingLabel=正在安装 FlowLens 并启动后台采集服务，请稍候...
-FinishedHeadingLabel=FlowLens 安装完成
-FinishedLabelNoIcons=FlowLens 已成功安装并启动后台采集服务。
-FinishedLabel=FlowLens 已成功安装并启动后台采集服务。您可以通过桌面快捷方式或开始菜单打开界面。
-ClickFinish=点击“完成”退出安装向导。
-ConfirmUninstall=确定要卸载 %1 吗？%n%n卸载将移除后台采集服务与程序文件，但会保留 ProgramData\FlowLens 中的历史记录、备份以及现有的 Windows 防火墙规则。
-UninstalledAll=%1 已成功从您的计算机卸载。
+en.WelcomeLabel2=This will install [name/ver] on your computer (including the background traffic collector service and desktop interface).%n%nThe install location is fixed to Program Files\FlowLens to preserve service ACL isolation. Upgrades automatically close running FlowLens windows and keep existing history and settings.
+en.InstallingLabel=Installing [name] and starting the background collector service, please wait...
+en.FinishedLabel=[name] has been installed and the background collector service is running. Open FlowLens from the desktop shortcut or Start Menu.
+en.ConfirmUninstall=Uninstall %1 and its background collector service?%n%nRunning FlowLens windows will be closed automatically. Local history, backups in ProgramData\FlowLens, and existing Windows firewall rules are retained.
+
+[CustomMessages]
+zhcn.LaunchApp=立即启动 FlowLens
+en.LaunchApp=Launch FlowLens now
+zhcn.UninstallLink=卸载 FlowLens
+en.UninstallLink=Uninstall FlowLens
+zhcn.AppComment=FlowLens 本地网络流量监控
+en.AppComment=FlowLens Local Network Traffic Monitor
+zhcn.ErrTempScript=无法创建临时安装脚本，请检查临时目录权限。
+en.ErrTempScript=Could not create temporary setup script. Check permissions on your Temp folder.
+zhcn.ErrInstallDetail=FlowLens 安装失败：
+en.ErrInstallDetail=FlowLens installation failed:
+zhcn.ErrInstallCode=FlowLens 服务与核心程序安装失败（退出码 %1）。请重试或检查权限设置。
+en.ErrInstallCode=FlowLens service installation failed (exit code %1). Please try again.
 
 [Files]
-; 仅解压到临时目录，由 PrepareToInstall 中的 Install.ps1 统一建立受保护 ACL 与服务
+; Staged into {tmp} and installed by Install.ps1 with protected ACLs & service setup
 Source: "..\target\release\flowlens.exe"; Flags: dontcopy
 Source: "Common.ps1"; Flags: dontcopy
 Source: "Install.ps1"; Flags: dontcopy
-; 以下文件在受保护目录创建后写入 {app}，供控制面板卸载与查阅使用
+; Copied into {app} after protected directory creation
 Source: "Common.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "Uninstall.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "Usage.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "FlowLens.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\FlowLens"; Filename: "{app}\FlowLens.exe"; IconFilename: "{app}\FlowLens.ico"; Comment: "FlowLens 本地网络流量监控"
-Name: "{autoprograms}\卸载 FlowLens"; Filename: "{uninstallexe}"
+Name: "{autoprograms}\FlowLens"; Filename: "{app}\FlowLens.exe"; IconFilename: "{app}\FlowLens.ico"; Comment: "{cm:AppComment}"
+Name: "{autoprograms}\{cm:UninstallLink}"; Filename: "{uninstallexe}"
 
 [Run]
-; postinstall 在管理员安装完成后会自动以原始普通用户身份启动桌面界面
-Filename: "{app}\FlowLens.exe"; Description: "立即启动 FlowLens"; Flags: nowait postinstall skipifsilent
+; postinstall automatically launches FlowLens as the original non-elevated user
+Filename: "{app}\FlowLens.exe"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\Uninstall.ps1"""; Flags: runhidden waituntilterminated; RunOnceId: "FlowLensServiceUninstall"
@@ -106,7 +110,7 @@ begin
 
   if not SaveStringsToUTF8File(WrapperPath, WrapperLines, False) then
   begin
-    Result := '无法创建临时安装脚本，请检查临时目录权限。';
+    Result := CustomMessage('ErrTempScript');
     Exit;
   end;
 
@@ -115,8 +119,8 @@ begin
   if (not Exec(PsExe, Params, TmpDir, SW_HIDE, ewWaitUntilTerminated, ResultCode)) or (ResultCode <> 0) then
   begin
     if FileExists(ErrPath) and LoadStringsFromFile(ErrPath, ErrLines) and (GetArrayLength(ErrLines) > 0) and (Length(Trim(ErrLines[0])) > 0) then
-      Result := 'FlowLens 安装失败：' + Trim(ErrLines[0])
+      Result := CustomMessage('ErrInstallDetail') + ' ' + Trim(ErrLines[0])
     else
-      Result := 'FlowLens 服务与核心程序安装失败（退出码 ' + IntToStr(ResultCode) + '）。请先关闭正在运行的 FlowLens 窗口后重试。';
+      Result := FmtMessage(CustomMessage('ErrInstallCode'), [IntToStr(ResultCode)]);
   end;
 end;

@@ -1,0 +1,40 @@
+# FlowLens Agent 开发与版本管理约束
+
+本文件对所有在本仓库工作的 AI Agent 与开发者生效。
+
+## 1. 语义化版本管理（强制）
+
+遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)（`MAJOR.MINOR.PATCH`），**严禁在不同功能/修复构建中复用同一个版本号**。
+
+- **版本号唯一真相源**：[Cargo.toml](Cargo.toml) 的 `package.version`。
+  - 修改 `Cargo.toml` 版本号后，必须同步更新 `Cargo.lock`（例如运行 `cargo check` / `cargo test`）以及 [packaging/FlowLens.iss](packaging/FlowLens.iss) 中的默认回退版本 `#define AppVersion`。
+  - 桌面端诊断页通过 `env!("CARGO_PKG_VERSION")` 展示当前版本，构建脚本 [packaging/Build.ps1](packaging/Build.ps1) 自动读取 `Cargo.toml` 版本生成 `FlowLens-Setup-<version>-x64.exe`。
+- **递增规则**：
+  - **PATCH（`x.y.Z+1`）**：缺陷修复、UI 细节优化、性能优化、打包脚本修复等不引入新功能的改动。
+  - **MINOR（`x.Y+1.0`）**：新增面向用户的功能（例如远端 IP 流量记录、系统托盘后台运行、首页历史视图、EXE 安装包等）。
+  - **MAJOR（`X+1.0.0`）**：破坏性变更（协议/数据库不兼容升级或正式 1.0 里程碑）。
+- **触发时机**：
+  - 每次执行 `.\packaging\Build.ps1` 构建新安装包，或向 `master` 合并一组新的功能/修复前，**必须**检查自上一个版本标签/发布以来是否有代码变更；若有变更，必须先递增版本号并更新 [CHANGELOG.md](CHANGELOG.md)，再构建与提交。
+  - 同一需求下的连续本地调试可以共用即将发布的新版本号，但**一旦产出已交付/已提交的发布版本，下一轮改动必须递增版本号**。
+
+## 2. 变更日志与 Git 标签
+
+- 每次递增版本必须同步更新根目录 [CHANGELOG.md](CHANGELOG.md)，按日期与版本号记录面向用户的 **新增 / 优化 / 修复** 条目。
+- 推送发布版本到远端 `master` 时，建议同步打上对应的轻量/附注标签（如 `v0.2.0`）。
+
+## 3. 产物目录与文件管理（强制）
+
+- **`target/` 目录仅存放 Cargo 编译缓存与产物**（`debug/`、`release/` 等）。**严禁**将安装包、临时脚本、自检目录、截图或其他非 Cargo 文件写入 `target/`。
+- **所有发布安装包统一由 `.\packaging\Build.ps1` 管理并输出到 `dist/`（已加入 `.gitignore`）**：
+  - `dist/releases/v<version>/`：按版本号归档该版本的 `FlowLens-Setup-<version>-x64.exe`、`FlowLens-<version>-win-x64.zip` 与 `SHA256SUMS.txt`。
+  - `dist/latest/`：始终仅保留**当前最新版本**的 `FlowLens-Setup-<version>-x64.exe` 与 `SHA256SUMS.txt`，旧版本自动清理不堆积。
+- 自检与测试临时目录（如 `--smoke` / `--cycle`）必须写入系统临时目录（`%TEMP%\FlowLens-probe\`）并在退出时自动清理。
+
+## 4. 安全边界与发布前验证
+
+- 禁止破坏 `src/host.rs` 与 `packaging/Common.ps1` 约定的受保护安装目录 ACL 与服务权限隔离。
+- 构建安装包或提交前必须通过：
+  1. `cargo fmt --all -- --check`
+  2. `cargo test --locked`
+  3. 涉及前端或桌面窗口改动时运行 `cargo run --locked -- --smoke`
+  4. 构建发布包使用 `.\packaging\Build.ps1`（产物输出至 `dist/releases/v<version>/` 与 `dist/latest/`）
