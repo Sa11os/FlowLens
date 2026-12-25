@@ -15,7 +15,7 @@
   - **MAJOR（`X+1.0.0`）**：破坏性变更（协议/数据库不兼容升级或正式 1.0 里程碑）。
 - **触发时机**：
   - 仅在准备发布新版本（执行 `tag` 发版流程或用户明确要求本地构建安装包）前，检查自上一个版本标签以来的变更，递增版本号并更新 [CHANGELOG.md](CHANGELOG.md)。
-  - **未分配 `tag` 的日常开发/修复提交不需要在本地执行发布构建或生成安装包 `.exe`**；正式安装包由推送 `v*` 标签后触发的 GitHub Actions 自动构建发布，除非用户明确要求本地打包测试。
+  - **未分配 `tag` 的日常开发/修复提交不需要在本地执行发布构建或生成安装包 `.exe`**；一旦执行 `tag` 分配了版本号与标签（或用户明确要求本地打包测试），**本地也允许并可以执行** `.\packaging\Build.ps1` 构建安装包（产物输出至 `dist/releases/v<version>/` 与 `dist/latest/`），同时推送 `v*` 标签也会触发 GitHub Actions 自动构建发布。
   - 同一需求下的连续本地调试可以共用即将发布的新版本号，但**一旦产出已打标发布的版本，下一轮发布必须递增版本号**。
 
 ## 2. 变更日志与 Git 标签
@@ -45,4 +45,4 @@
   3. 涉及前端或桌面窗口改动时运行 `cargo run --locked -- --smoke`
 - **构建策略**：
   - 未分配 `tag` 的普通提交**不执行** `cargo build --release` 或 `.\packaging\Build.ps1` 构建安装包 `.exe`。
-  - 仅当用户明确要求本地打包时，才运行 `.\packaging\Build.ps1`（产物输出至 `dist/releases/v<version>/` 与 `dist/latest/`）；正式发版优先通过 `tag` 触发 GitHub Actions 自动构建与发布。
+  - **已分配 `tag` 发版时或用户明确要求本地打包时**，本地允许并可以运行 `.\packaging\Build.ps1` 构建安装包（产物输出至 `dist/releases/v<version>/` 与 `dist/latest/`），同时推送 `v*` 标签会触发 GitHub Actions 自动构建并发布 Release。
