@@ -38,9 +38,16 @@ try{
   click('[data-home="-60"]');const hour=query();assert.equal(hour.end_ms-hour.start_ms,3600000);
   click('[data-home="-1440"]');const day=query();assert.equal(day.end_ms-day.start_ms,86400000);
   click('#homeDetails');const rolling=query();assert.equal(rolling.start_ms,day.start_ms);assert.equal(rolling.end_ms,day.end_ms);
-  click('#settings');assert.ok(messages.includes('startup:get'));w.startupState({available:true,enabled:false,silent:false});assert.equal($('silentStart').disabled,true);
+  click('#settings');assert.ok(messages.includes('startup:get'));
+  assert.equal($('sec-display').hidden,false);assert.equal($('sec-startup').hidden,true);
+  click('[data-pref-sec="sec-startup"]');
+  assert.equal($('sec-startup').hidden,false);assert.equal($('sec-display').hidden,true);
+  w.startupState({available:true,enabled:false,silent:false});assert.equal($('silentStart').disabled,true);
   $('autoStart').click();assert.equal($('silentStart').disabled,false);$('silentStart').click();$('saveStartup').click();assert.ok(messages.includes('startup:set:[true,true]'));
   w.startupState({available:true,enabled:true,silent:true});assert.equal($('saveStartup').disabled,false);$('autoStart').click();$('saveStartup').click();assert.ok(messages.includes('startup:set:[false,false]'));
+  click('#status');assert.equal($('sec-service').hidden,false);assert.equal($('sec-startup').hidden,true);
+  click('#sbVersion');assert.equal($('sec-update').hidden,false);assert.equal($('sec-service').hidden,true);
+  click('[data-pref-sec="sec-display"]');assert.equal($('sec-display').hidden,false);
   $('closeAction').value='tray';$('closeAction').onchange();assert.ok(messages.some(m=>m.startsWith('prefs:')&&m.includes('"close_to_tray":true')));
   // The actual icon rendering must use only a bounded PNG URI. A missing,
   // unsafe, inherited or oversized value must keep the first letter.
@@ -58,28 +65,85 @@ try{
   assert.equal($('results').querySelector('img.app-icon'),null);
   // Remote IP (hosts) live view, GeoIP country badge before IP, World Map, and historical query switching.
   w.receive({...next,seq:6,
+    apps:[
+      {name:'Alpha.exe',rate:{rx:100,tx:900},session:{rx:5000,tx:200},pids:[30],paths:[],count:2},
+      {name:'Beta.exe',rate:{rx:800,tx:100},session:{rx:1000,tx:4000},pids:[10],paths:[],count:9},
+      {name:'Gamma.exe',rate:{rx:400,tx:500},session:{rx:9000,tx:1000},pids:[20],paths:[],count:5}
+    ],
+    connections:[
+      {pid:30,local:'192.168.1.2:5000',remote:'93.184.216.34:443'},
+      {pid:10,local:'192.168.1.2:5001',remote:'10.0.0.5:80'},
+      {pid:20,local:'192.168.1.2:4999',remote:'192.168.0.103:22'}
+    ],
     hosts:[
-      {ip:'93.184.216.34',count:2,apps:['Example.exe'],rate:{rx:2048,tx:512},session:{rx:8192,tx:4096},last_at:now},
-      {ip:'192.168.0.103',count:1,apps:['Example.exe'],rate:{rx:100,tx:50},session:{rx:500,tx:200},last_at:now}
+      {ip:'93.184.216.34',count:2,apps:['Alpha.exe'],rate:{rx:2048,tx:512},session:{rx:8192,tx:4096},last_at:now},
+      {ip:'192.168.0.103',count:1,apps:['Gamma.exe'],rate:{rx:100,tx:9000},session:{rx:500,tx:20000},last_at:now},
+      {ip:'10.0.0.5',count:5,apps:['Beta.exe'],rate:{rx:500,tx:50},session:{rx:9000,tx:100},last_at:now}
     ],
     geo:{
       '93.184.216.34':{code:'US',zh:'美国',en:'United States',region:'California',city:'Los Angeles',isp:'Edgecast',lat:34.05,lon:-118.24},
-      '192.168.0.103':{code:'LAN',zh:'内网',en:'LAN',region:'局域网私有地址',special:true}
+      '192.168.0.103':{code:'LAN',zh:'内网',en:'LAN',region:'局域网私有地址',special:true},
+      '10.0.0.5':{code:'LAN',zh:'内网',en:'LAN',region:'局域网私有地址',special:true}
     }
   });
+  // Sortable column headers on Apps (summary), Remote IPs (hosts), TCP Connections (sockets), and Usage tables.
+  assert.equal($('sort'),null,'legacy sort dropdown removed');
+  const appOrder=()=>[...$('results').querySelectorAll('button.action[data-app]')].map(el=>el.dataset.app);
+  const hostOrder=()=>[...$('results').querySelectorAll('button.action[data-host]')].map(el=>el.dataset.host);
+  assert.deepEqual(appOrder(),['Beta.exe','Gamma.exe','Alpha.exe'],'default sort by rate_rx desc');
+  assert.equal($('results').querySelector('[data-sort-key="rate_rx"]').dataset.sortDir,'desc');
+  click('#results [data-sort-key="rate_rx"]');
+  assert.deepEqual(appOrder(),['Alpha.exe','Gamma.exe','Beta.exe'],'toggle rate_rx to asc');
+  assert.equal($('results').querySelector('[data-sort-key="rate_rx"]').dataset.sortDir,'asc');
+  click('#results [data-sort-key="rate_tx"]');
+  assert.deepEqual(appOrder(),['Alpha.exe','Gamma.exe','Beta.exe'],'sort by rate_tx desc');
+  click('#results [data-sort-key="rx"]');
+  assert.deepEqual(appOrder(),['Gamma.exe','Alpha.exe','Beta.exe'],'sort by session rx desc');
+  click('#results [data-sort-key="tx"]');
+  assert.deepEqual(appOrder(),['Beta.exe','Gamma.exe','Alpha.exe'],'sort by session tx desc');
+  click('#results [data-sort-key="count"]');
+  assert.deepEqual(appOrder(),['Beta.exe','Gamma.exe','Alpha.exe'],'sort by count desc');
+  click('#results [data-sort-key="name"]');
+  assert.deepEqual(appOrder(),['Alpha.exe','Beta.exe','Gamma.exe'],'sort by name asc');
+  click('#results [data-sort-key="name"]');
+  assert.deepEqual(appOrder(),['Gamma.exe','Beta.exe','Alpha.exe'],'toggle name to desc');
+
   click('[data-mode="hosts"]');
   assert.match($('results').textContent,/美国.*93\.184\.216\.34/);
   assert.match($('results').textContent,/内网.*192\.168\.0\.103/);
-  assert.match($('count').textContent,/2 个远端 IP/);
+  assert.match($('count').textContent,/3 个远端 IP/);
+  assert.deepEqual(hostOrder(),['93.184.216.34','10.0.0.5','192.168.0.103'],'hosts default rate_rx desc');
+  click('#results [data-sort-key="ip"]');
+  assert.deepEqual(hostOrder(),['10.0.0.5','93.184.216.34','192.168.0.103'],'hosts ip numeric asc');
+  click('#results [data-sort-key="ip"]');
+  assert.deepEqual(hostOrder(),['192.168.0.103','93.184.216.34','10.0.0.5'],'hosts ip numeric desc');
+  click('#results [data-sort-key="rate_tx"]');
+  assert.deepEqual(hostOrder(),['192.168.0.103','93.184.216.34','10.0.0.5'],'hosts rate_tx desc');
+
+  click('[data-mode="sockets"]');
+  assert.deepEqual(appOrder(),['Alpha.exe','Beta.exe','Gamma.exe'],'sockets default name asc');
+  click('#results [data-sort-key="pid"]');
+  assert.deepEqual(appOrder(),['Beta.exe','Gamma.exe','Alpha.exe'],'sockets pid asc');
+  click('#results [data-sort-key="pid"]');
+  assert.deepEqual(appOrder(),['Alpha.exe','Gamma.exe','Beta.exe'],'sockets pid desc');
+  click('#results [data-sort-key="remote"]');
+  assert.deepEqual(appOrder(),['Beta.exe','Alpha.exe','Gamma.exe'],'sockets remote ip asc');
+
   click('[data-view="map"]');
   assert.equal($('map').hidden,false);
   assert.equal($('mapVitalCountries').textContent,'1');
-  assert.equal($('mapVitalSpecial').textContent,'1');
+  assert.equal($('mapVitalSpecial').textContent,'2');
   assert.match($('mapRankList').textContent,/美国/);
   click('[data-view="usage"]');click('[data-kind="hosts"]');
   const hostQ=query();assert.equal(hostQ.kind,'hosts');
-  w.queryResult(hostQ.id,{buckets:[],apps:[],hosts:[{name:'93.184.216.34',rx:8192,tx:4096}],total:{rx:8192,tx:4096},granularity:'day',covered_ms:60000,app_ms:60000,lost:0,more:false,adapters:['nic-1'],legacy:false},null);
+  w.queryResult(hostQ.id,{buckets:[],apps:[],hosts:[{name:'93.184.216.34',rx:8192,tx:4096},{name:'10.0.0.5',rx:100,tx:9000}],total:{rx:8292,tx:13096},granularity:'day',covered_ms:60000,app_ms:60000,lost:0,more:false,adapters:['nic-1'],legacy:false},null);
   assert.match($('historyApps').textContent,/美国.*93\.184\.216\.34/);
+  const usageOrder=()=>[...$('historyApps').querySelectorAll('.row:not(.labels) strong')].map(el=>el.textContent);
+  assert.deepEqual(usageOrder(),['93.184.216.34','10.0.0.5'],'usage default total desc');
+  click('#historyApps [data-sort-key="tx"]');
+  assert.deepEqual(usageOrder(),['10.0.0.5','93.184.216.34'],'usage sort tx desc');
+  click('#historyApps [data-sort-key="tx"]');
+  assert.deepEqual(usageOrder(),['93.184.216.34','10.0.0.5'],'usage sort tx asc');
   assert.equal(errors.length,0,errors.map(e=>e.message).join(';'));
-  console.log('PASS: homepage switch/range, out-of-order reply, historical adapter, detail transfer, return to live, startup opt-in/disable, icon cache/fallback/unsafe URI, GeoIP country badges & world map.');
+  console.log('PASS: homepage switch/range, out-of-order reply, historical adapter, detail transfer, return to live, startup opt-in/disable, icon cache/fallback/unsafe URI, column-header sorting, GeoIP country badges & world map.');
 }finally{w.close();}

@@ -29,6 +29,12 @@ const icon = name => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" st
 all('[data-i]').forEach(el=>el.innerHTML=icon(el.dataset.i));
 
 let data, frozen=null, page=0, range=900, mode='summary', view='live', bits=false;
+const tableSort={
+  summary:{key:'rate_rx',dir:'desc'},
+  hosts:{key:'rate_rx',dir:'desc'},
+  sockets:{key:'name',dir:'asc'},
+  usage:{key:'total',dir:'desc'}
+};
 let appIcons={}, samples=[], lastRead=0, toastTimer, lastFrame=0, pendingApp='';
 let connection='starting', connected=false;
 const perPage=14;
@@ -75,11 +81,16 @@ function pick(group,button){
 }
 function ink(el,html){
   if(el._last===html)return;
-  // Preserve the keyboard user's selected process when a new frame reorders rows.
-  const focused=el.contains(document.activeElement)?document.activeElement.dataset.app:null;
+  // Preserve keyboard focus on the selected process, host, or sort header across live refreshes.
+  const activeEl=el.contains(document.activeElement)?document.activeElement:null;
+  const focusedApp=activeEl?.dataset.app||null;
+  const focusedHost=activeEl?.dataset.host||null;
+  const focusedSort=activeEl?.dataset.sortKey||null;
   el.innerHTML=html;
   el._last=html;
-  if(focused)[...el.querySelectorAll('[data-app]')].find(b=>b.dataset.app===focused)?.focus({preventScroll:true});
+  if(focusedApp)[...el.querySelectorAll('[data-app]')].find(b=>b.dataset.app===focusedApp)?.focus({preventScroll:true});
+  else if(focusedHost)[...el.querySelectorAll('[data-host]')].find(b=>b.dataset.host===focusedHost)?.focus({preventScroll:true});
+  else if(focusedSort)[...el.querySelectorAll('[data-sort-key]')].find(b=>b.dataset.sortKey===focusedSort)?.focus({preventScroll:true});
 }
 function go(next){
   if(!$(next))return;
@@ -132,8 +143,48 @@ function hostName(ip,apps=[]){
   const sub=subText?`<small class="host-apps" title="${esc(subText)}">${esc(subText)}</small>`:'';
   return `<span class="app" title="${esc(fullTitle)}">${mark}<span class="host-meta"><span class="host-head">${tag}<strong>${esc(ip)}</strong></span>${sub}</span></span>`;
 }
-function tableHeader(names,cls=''){
-  return `<div class="row ${cls} labels">${names.map(n=>'<span>'+n+'</span>').join('')}</div>`;
+const sortTriSvg='<svg class="sort-tri" viewBox="0 0 10 14" aria-hidden="true"><path class="tri-up" d="M5 1.5L9 5.5H1Z"/><path class="tri-down" d="M5 12.5L1 8.5H9Z"/></svg>';
+const compareText=(a,b)=>String(a||'').localeCompare(String(b||''),undefined,{numeric:true,sensitivity:'base'});
+function ipv4Num(ip){
+  const m=/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(ip||''));
+  if(!m)return null;
+  let n=0;
+  for(let i=1;i<=4;i++){const v=Number(m[i]);if(v>255)return null;n=n*256+v;}
+  return n;
+}
+function compareIp(a,b){
+  const na=ipv4Num(a),nb=ipv4Num(b);
+  if(na!==null&&nb!==null)return na-nb;
+  if(na!==null)return -1;
+  if(nb!==null)return 1;
+  return compareText(a,b);
+}
+function endpointPort(ep){
+  const idx=String(ep||'').lastIndexOf(':');
+  return idx>=0?Number(ep.slice(idx+1))||0:0;
+}
+function compareEndpoint(a,b){
+  return compareIp(remoteHost(a),remoteHost(b))||(endpointPort(a)-endpointPort(b))||compareText(a,b);
+}
+function effectiveSort(scope){
+  const s=tableSort[scope]||{key:'name',dir:'asc'};
+  if((scope==='summary'||scope==='hosts')&&data?.app_error&&['rate_rx','rate_tx','rx','tx'].includes(s.key)){
+    return {key:'count',dir:s.dir};
+  }
+  return s;
+}
+function tableHeader(cols,cls='',sortScope='',sortState=null){
+  return `<div class="row ${cls} labels">${cols.map(col=>{
+    if(typeof col==='string'||!col.key||col.disabled)return `<span>${esc(typeof col==='string'?col:col.label)}</span>`;
+    const active=Boolean(sortState&&sortState.key===col.key);
+    const dir=active?sortState.dir:'';
+    const def=col.defaultDir||'desc';
+    const nextDir=active?(dir==='desc'?'asc':'desc'):def;
+    const tip=active
+      ?t('sort_tip_active',col.label,t(dir==='asc'?'sort_asc':'sort_desc'),t(nextDir==='asc'?'sort_asc':'sort_desc'))
+      :t('sort_tip_idle',col.label,t(nextDir==='asc'?'sort_asc':'sort_desc'));
+    return `<button type="button" class="col-sort${active?' active':''}" data-sort-table="${esc(sortScope)}" data-sort-key="${esc(col.key)}" data-sort-default="${def}" data-sort-dir="${dir}" aria-label="${esc(tip)}" title="${esc(tip)}"><span class="col-label">${esc(col.label)}</span>${sortTriSvg}</button>`;
+  }).join('')}</div>`;
 }
 function progress(ratio,text){
   return `<span class="progress"><span class="track"><b style="width:${100*ratio}%"></b></span>${text}</span>`;
@@ -146,9 +197,17 @@ function heatStyle(rate){
 function appRows(items,full=false){
   if(!items.length)return empty(data.tcp_error||t('chart_wait'));
   const max=Math.max(1,...items.map(a=>a.count));
-  const names=full?[t('col_app'),t('col_rx_rate'),t('col_tx_rate'),t('col_rx_sum'),t('col_tx_sum'),t('col_conns')]:[t('col_app'),t('col_rx_rate'),t('col_tx_rate'),t('col_conns')];
+  const noTraffic=Boolean(data.app_error);
+  const cols=full?[
+    {label:t('col_app'),key:'name',defaultDir:'asc'},
+    {label:t('col_rx_rate'),key:'rate_rx',defaultDir:'desc',disabled:noTraffic},
+    {label:t('col_tx_rate'),key:'rate_tx',defaultDir:'desc',disabled:noTraffic},
+    {label:t('col_rx_sum'),key:'rx',defaultDir:'desc',disabled:noTraffic},
+    {label:t('col_tx_sum'),key:'tx',defaultDir:'desc',disabled:noTraffic},
+    {label:t('col_conns'),key:'count',defaultDir:'desc'}
+  ]:[t('col_app'),t('col_rx_rate'),t('col_tx_rate'),t('col_conns')];
   const cls=full?'full':'';
-  return tableHeader(names,cls)+items.map(a=>{
+  return tableHeader(cols,cls,full?'summary':'',full?effectiveSort('summary'):null)+items.map(a=>{
     const values=full?[a.rate.rx,a.rate.tx,a.session.rx,a.session.tx]:[a.rate.rx,a.rate.tx];
     const cells=values.map((n,i)=>`<span class="${i===0?'rx':i===1?'tx':''}${i<2&&!data.app_error&&n>=16384?' cell-heat':''}"${i<2&&!data.app_error?heatStyle(n):''}>${data.app_error?'—':format(n,i<2)}</span>`).join('');
     return `<button class="row ${cls} action" data-app="${esc(a.name)}">${appName(a.name)}${cells}
@@ -157,17 +216,51 @@ function appRows(items,full=false){
 }
 function hostRows(items){
   if(!items.length)return empty(data.app_error||data.tcp_error||t('chart_wait'));
-  return tableHeader([t('col_host'),t('col_rx_rate'),t('col_tx_rate'),t('col_rx_sum'),t('col_tx_sum'),t('col_conns')],'full')+items.map(h=>{
+  const noTraffic=Boolean(data.app_error);
+  const cols=[
+    {label:t('col_host'),key:'ip',defaultDir:'asc'},
+    {label:t('col_rx_rate'),key:'rate_rx',defaultDir:'desc',disabled:noTraffic},
+    {label:t('col_tx_rate'),key:'rate_tx',defaultDir:'desc',disabled:noTraffic},
+    {label:t('col_rx_sum'),key:'rx',defaultDir:'desc',disabled:noTraffic},
+    {label:t('col_tx_sum'),key:'tx',defaultDir:'desc',disabled:noTraffic},
+    {label:t('col_conns'),key:'count',defaultDir:'desc'}
+  ];
+  return tableHeader(cols,'full','hosts',effectiveSort('hosts'))+items.map(h=>{
     const values=[h.rate.rx,h.rate.tx,h.session.rx,h.session.tx];
     const cells=values.map((n,i)=>`<span class="${i===0||i===2?'rx':'tx'}${i<2&&!data.app_error&&n>=16384?' cell-heat':''}"${i<2&&!data.app_error?heatStyle(n):''}>${data.app_error?'—':format(n,i<2)}</span>`).join('');
     return `<button class="row full action" data-host="${esc(h.ip)}">${hostName(h.ip,h.apps)}${cells}<span class="mono">${h.count}</span></button>`;
   }).join('');
 }
+function sortUsageRows(items,isHost=false){
+  const {key,dir}=tableSort.usage;
+  const sign=dir==='asc'?1:-1;
+  const cmpName=(a,b)=>isHost?compareIp(a.name,b.name):compareText(a.name,b.name);
+  return [...items].sort((a,b)=>{
+    if(key==='name')return sign*cmpName(a,b);
+    const va=key==='rx'?a.rx:key==='tx'?a.tx:total(a);
+    const vb=key==='rx'?b.rx:key==='tx'?b.tx:total(b);
+    if(va!==vb)return sign*(va-vb);
+    if(dir==='desc'){
+      const tb=total(b)-total(a);
+      if(tb)return tb;
+    }
+    return cmpName(a,b);
+  });
+}
 function totalsTable(items,brief=false,isHost=false){
   if(!items?.length)return empty(t('chart_empty'));
   const allBytes=total(sum(items));
-  const header=tableHeader([isHost?t('col_host'):t('col_app'),t('col_rx'),t('col_tx'),brief?t('col_share'):t('col_total')]);
-  return header+(brief?items.slice(0,4):items).map(item=>{
+  const list=brief?items.slice(0,4):sortUsageRows(items,isHost);
+  const cols=brief
+    ?[isHost?t('col_host'):t('col_app'),t('col_rx'),t('col_tx'),t('col_share')]
+    :[
+      {label:isHost?t('col_host'):t('col_app'),key:'name',defaultDir:'asc'},
+      {label:t('col_rx'),key:'rx',defaultDir:'desc'},
+      {label:t('col_tx'),key:'tx',defaultDir:'desc'},
+      {label:t('col_total'),key:'total',defaultDir:'desc'}
+    ];
+  const header=tableHeader(cols,'',brief?'':'usage',brief?null:tableSort.usage);
+  return header+list.map(item=>{
     const ratio=total(item)/(allBytes||1);
     const cell=brief?progress(ratio,(100*ratio).toFixed(1)+'%'):'<span>'+format(total(item))+'</span>';
     const label=isHost?hostName(item.name):appName(item.name);
@@ -176,7 +269,43 @@ function totalsTable(items,brief=false,isHost=false){
 }
 function ordered(items,sort,field='name'){
   const weight=a=>sort==='count'?a.count:sort==='rx'?a.session.rx:sort==='tx'?a.session.tx:sort==='sum'?total(a.session):sort==='speed'?total(a.rate):0;
-  return [...items].sort((a,b)=>weight(b)-weight(a)||(sort==='name'?0:b.count-a.count)||String(a[field]).localeCompare(String(b[field])));
+  return [...items].sort((a,b)=>weight(b)-weight(a)||(sort==='name'?0:b.count-a.count)||compareText(a[field],b[field]));
+}
+function sortMetricRows(items,scope,field='name'){
+  const {key,dir}=effectiveSort(scope);
+  const sign=dir==='asc'?1:-1;
+  const cmpLabel=(a,b)=>field==='ip'?compareIp(a[field],b[field]):compareText(a[field],b[field]);
+  const val=(item,k)=>k==='rate_rx'?item.rate.rx:k==='rate_tx'?item.rate.tx:k==='rx'?item.session.rx:k==='tx'?item.session.tx:k==='count'?item.count:0;
+  return [...items].sort((a,b)=>{
+    if(key==='name'||key==='ip')return sign*cmpLabel(a,b);
+    const diff=val(a,key)-val(b,key);
+    if(diff)return sign*diff;
+    if(dir==='desc'){
+      if(key==='rate_rx'&&b.rate.tx!==a.rate.tx)return b.rate.tx-a.rate.tx;
+      if(key==='rate_tx'&&b.rate.rx!==a.rate.rx)return b.rate.rx-a.rate.rx;
+      if(key==='rx'&&b.session.tx!==a.session.tx)return b.session.tx-a.session.tx;
+      if(key==='tx'&&b.session.rx!==a.session.rx)return b.session.rx-a.session.rx;
+      if(key==='count'){
+        const rt=total(b.rate)-total(a.rate);if(rt)return rt;
+        const st=total(b.session)-total(a.session);if(st)return st;
+      }
+      if(b.count!==a.count)return b.count-a.count;
+    }
+    return cmpLabel(a,b);
+  });
+}
+function sortSocketRows(items){
+  const {key,dir}=tableSort.sockets;
+  const sign=dir==='asc'?1:-1;
+  return [...items].sort((a,b)=>{
+    let diff=0;
+    if(key==='pid')diff=a.pid-b.pid;
+    else if(key==='local')diff=compareEndpoint(a.local,b.local);
+    else if(key==='remote')diff=compareEndpoint(a.remote,b.remote);
+    else diff=compareText(a.name,b.name);
+    if(diff)return sign*diff;
+    return compareText(a.name,b.name)||(a.pid-b.pid)||compareEndpoint(a.remote,b.remote);
+  });
 }
 function sparkSvg(id){
   const list=(frozen?.samples||samples).slice(-32);
@@ -297,19 +426,15 @@ function browse(){
   const match=s=>String(s).toLowerCase().includes(term);
   const names=new Map(data.apps.flatMap(a=>a.pids.map(pid=>[pid,a.name])));
   const sockets=mode==='sockets',hosts=mode==='hosts';
-  $('sort').hidden=sockets;
   let items;
   if(sockets){
-    items=data.connections.map(c=>({...c,name:names.get(c.pid)||'PID '+c.pid}))
-      .filter(c=>[c.local,c.remote,c.pid,c.name].some(match)||(typeof geoMatchesTerm==='function'&&geoMatchesTerm(remoteHost(c.remote),term)))
-      .sort((a,b)=>a.name.localeCompare(b.name)||a.pid-b.pid||a.remote.localeCompare(b.remote));
+    items=sortSocketRows(data.connections.map(c=>({...c,name:names.get(c.pid)||'PID '+c.pid}))
+      .filter(c=>[c.local,c.remote,c.pid,c.name].some(match)||(typeof geoMatchesTerm==='function'&&geoMatchesTerm(remoteHost(c.remote),term))));
   }else if(hosts){
-    items=ordered((data.hosts||[]).filter(h=>match(h.ip)||(h.apps||[]).some(match)||(typeof geoMatchesTerm==='function'&&geoMatchesTerm(h.ip,term))),
-      data.app_error && ['speed','sum','rx','tx'].includes($('sort').value)?'count':$('sort').value,'ip');
+    items=sortMetricRows((data.hosts||[]).filter(h=>match(h.ip)||(h.apps||[]).some(match)||(typeof geoMatchesTerm==='function'&&geoMatchesTerm(h.ip,term))),'hosts','ip');
   }else{
     const addresses=new Set(data.connections.filter(c=>match(c.local)||match(c.remote)).map(c=>c.pid));
-    items=ordered(data.apps.filter(a=>match(a.name)||a.paths.some(match)||a.pids.some(p=>match(p)||addresses.has(p))),
-      data.app_error && ['speed','sum','rx','tx'].includes($('sort').value)?'count':$('sort').value);
+    items=sortMetricRows(data.apps.filter(a=>match(a.name)||a.paths.some(match)||a.pids.some(p=>match(p)||addresses.has(p))),'summary');
   }
   renderVitals();
   const pages=Math.max(1,Math.ceil(items.length/perPage));
@@ -323,8 +448,15 @@ function browse(){
     const full=[info?geoCountryName(info):'',info&&!info.special?geoLocationText(info):'',r.remote].filter(Boolean).join(' · ');
     return `<span class="remote-cell mono" title="${esc(full)}">${tag}<span>${esc(r.remote)}</span></span>`;
   };
+  const socketCols=[
+    {label:t('col_app'),key:'name',defaultDir:'asc'},
+    {label:t('col_pid'),key:'pid',defaultDir:'asc'},
+    {label:t('col_local'),key:'local',defaultDir:'asc'},
+    {label:t('col_remote'),key:'remote',defaultDir:'asc'},
+    t('col_state')
+  ];
   ink($('results'),!rows.length?empty(term?t('chart_empty'):t('chart_wait')):sockets?
-    tableHeader([t('col_app'),t('col_pid'),t('col_local'),t('col_remote'),t('col_state')],'socket')+
+    tableHeader(socketCols,'socket','sockets',tableSort.sockets)+
     rows.map(r=>`<button class="row socket action" data-app="${esc(r.name)}">${appName(r.name)}${cell(r.pid,'mono')}${cell(r.local,'mono')}${remoteCell(r)}<span class="conn-state"><b class="dot green"></b>${t('state_estab')}</span></button>`).join(''):
     hosts?hostRows(rows):appRows(rows,true));
   $('count').textContent=sockets?t('cnt_conns',items.length):hosts?t('cnt_hosts',items.length):t('cnt_apps',items.length);
@@ -551,10 +683,16 @@ if($('themeToggle')){
     applyTheme();savePrefs();
   };
 }
-all('[data-pref-sec]').forEach(btn=>btn.onclick=()=>{
-  all('[data-pref-sec]').forEach(b=>b.setAttribute('aria-current',String(b===btn)));
-  $(btn.dataset.prefSec)?.scrollIntoView({behavior:'smooth',block:'start'});
-});
+let prefSec='sec-display';
+function setPrefSection(id){
+  if(!$(id))return;
+  prefSec=id;
+  all('[data-pref-sec]').forEach(b=>b.setAttribute('aria-current',String(b.dataset.prefSec===prefSec)));
+  all('#prefs .pref-group').forEach(g=>g.hidden=g.id!==prefSec);
+  document.querySelector('.workspace')?.scrollTo(0,0);
+}
+all('[data-pref-sec]').forEach(btn=>btn.onclick=()=>setPrefSection(btn.dataset.prefSec));
+setPrefSection(prefSec);
 function bindScrollReveal(el){
   if(!el)return;
   let timer;
@@ -568,12 +706,8 @@ bindScrollReveal(document.querySelector('.workspace'));
 all('.dialog-body,.update-notes,.map-rank-list').forEach(bindScrollReveal);
 if($('sbVersion')){
   $('sbVersion').onclick=()=>{
+    setPrefSection('sec-update');
     go('prefs');
-    const btn=document.querySelector('[data-pref-sec="sec-update"]');
-    if(btn){
-      all('[data-pref-sec]').forEach(b=>b.setAttribute('aria-current',String(b===btn)));
-    }
-    $('sec-update')?.scrollIntoView({behavior:'smooth',block:'start'});
     if(typeof updateInfo!=='undefined'&&updateInfo?.status==='idle'&&data?.mode!=='smoke')post('update:check');
   };
 }
@@ -589,10 +723,13 @@ $('rankBy').onchange=()=>{if(data){loadRank();live();}};
 $('firewall').onclick=()=>post('firewall');
 $('monitor').onclick=()=>post('monitor');
 $('refresh').onclick=()=>{post('refresh');loadEvents();toast('正在刷新防火墙状态');};
-$('search').oninput=$('sort').onchange=()=>{page=0;if(data)browse();};
+$('search').oninput=()=>{page=0;if(data)browse();};
 $('prev').onclick=()=>{if(data){page--;browse();}};
 $('next').onclick=()=>{if(data){page++;browse();}};
-all('[data-view],[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.view||b.dataset.go));
+all('[data-view],[data-go]').forEach(b=>b.onclick=()=>{
+  if(b.dataset.prefTarget)setPrefSection(b.dataset.prefTarget);
+  go(b.dataset.view||b.dataset.go);
+});
 all('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
 all('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
 all('[data-span]').forEach(b=>b.onclick=()=>{
@@ -600,6 +737,23 @@ all('[data-span]').forEach(b=>b.onclick=()=>{
   if(data)live();
 });
 document.addEventListener('click',event=>{
+  const sortBtn=event.target.closest('[data-sort-key]');
+  if(sortBtn){
+    const scope=sortBtn.dataset.sortTable;
+    const key=sortBtn.dataset.sortKey;
+    const def=sortBtn.dataset.sortDefault||'desc';
+    if(scope&&tableSort[scope]){
+      const cur=effectiveSort(scope);
+      tableSort[scope]=cur.key===key?{key,dir:cur.dir==='desc'?'asc':'desc'}:{key,dir:def};
+      if(scope==='usage'){
+        if(typeof renderUsageTable==='function')renderUsageTable();
+      }else{
+        page=0;
+        if(data)browse();
+      }
+    }
+    return;
+  }
   const rail=event.target.closest('[data-rail]');
   if(rail){
     $('adapter').value=rail.dataset.rail;

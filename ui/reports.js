@@ -197,6 +197,17 @@ function loadUsage(quiet=false){
   }
   sendQuery(q,quiet,'usage');
 }
+function renderUsageTable(){
+  if(!report||!displayedQuery)return;
+  const q=displayedQuery,result=report,adapter=q.adapter,old=q.legacy;
+  const isHost=q.kind==='hosts';
+  const rows=isHost?(result.hosts||[]):result.apps;
+  const note=adapter?(isHost?'远端 IP 归因基于整机事件，请切回整机自动汇总。':'应用归因基于整机事件，请切回整机自动汇总。'):
+    old&&isHost?'旧版独立记录不包含远端 IP 统计。':
+    old&&q.start_ms?'旧版应用用量按日保存，请选择完整自然日。':
+    q.filter&&!rows.length?(isHost?'该时段暂无匹配远端 IP':'该时段暂无匹配应用'):'';
+  ink($('historyApps'),note?empty(note):totalsTable(rows,false,isHost));
+}
 function renderUsage(result,q){
   if(displayedQuery&&dates(displayedQuery)!==dates(q))clearCursor();
   report=result;displayedQuery=q;
@@ -227,11 +238,7 @@ function renderUsage(result,q){
   if(isHost&&result.geo&&typeof mergeGeo==='function')mergeGeo(result.geo);
   const rows=isHost?(result.hosts||[]):result.apps;
   if(isHost&&rows.length&&typeof requestMissingGeo==='function')requestMissingGeo(rows.map(r=>r.name));
-  const note=adapter?(isHost?'远端 IP 归因基于整机事件，请切回整机自动汇总。':'应用归因基于整机事件，请切回整机自动汇总。'):
-    old&&isHost?'旧版独立记录不包含远端 IP 统计。':
-    old&&q.start_ms?'旧版应用用量按日保存，请选择完整自然日。':
-    q.filter&&!rows.length?(isHost?'该时段暂无匹配远端 IP':'该时段暂无匹配应用'):'';
-  ink($('historyApps'),note?empty(note):totalsTable(rows,false,isHost));
+  renderUsageTable();
   updatePager('hist',usagePage,result.more);
   $('histPager').hidden=!result.more&&!usagePage;
   if(view==='usage')draw();

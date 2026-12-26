@@ -19,7 +19,7 @@ const I18N = {
     v_rx:'实时下载',v_rx_sub:'整机下载速度',v_tx:'实时上传',v_tx_sub:'整机上传速度',
     v_apps:'活跃应用',v_apps_sub:'按程序名聚合',v_hosts:'远端 IP · 连接',v_tcp_sub:'TCP 已建立 {0} 条',
     tab_apps:'活跃应用',tab_hosts:'远端 IP',tab_sockets:'TCP 连接',
-    sort_speed:'当前速度',sort_sum:'累计总量',sort_rx:'累计下载',sort_tx:'累计上传',sort_count:'连接数',sort_name:'名称 / IP',
+    sort_asc:'正序',sort_desc:'倒序',sort_tip_active:'按{0}{1}，点击切换{2}',sort_tip_idle:'点击按{0}{1}排序',
     resmon:'资源监视器',prev:'上一页',next:'下一页',
     apps_info:'显示已建立的 IPv4 / IPv6 TCP 连接及按远端 IP 聚合的下载/上传流量，已过滤本机回环。应用与远端 IP 累计值均从服务启动时算起，含 TCP 与 UDP 收发量。',
     usage_title:'用量分析',src_current:'整机记录',src_legacy:'旧版记录',
@@ -141,7 +141,7 @@ const I18N = {
     v_rx:'Download',v_rx_sub:'Machine download rate',v_tx:'Upload',v_tx_sub:'Machine upload rate',
     v_apps:'Active Apps',v_apps_sub:'Grouped by executable',v_hosts:'Remote IPs',v_tcp_sub:'{0} established TCP',
     tab_apps:'Apps',tab_hosts:'Remote IPs',tab_sockets:'TCP Connections',
-    sort_speed:'Live Speed',sort_sum:'Total Traffic',sort_rx:'Downloaded',sort_tx:'Uploaded',sort_count:'Connections',sort_name:'Name / IP',
+    sort_asc:'ascending',sort_desc:'descending',sort_tip_active:'Sorted by {0} ({1}); click for {2}',sort_tip_idle:'Sort by {0} ({1})',
     resmon:'Resource Monitor',prev:'Prev',next:'Next',
     apps_info:'Shows established IPv4/IPv6 TCP connections and per-remote-IP download/upload traffic (loopback excluded). Session totals include TCP and UDP since collector startup.',
     usage_title:'Usage Analysis',src_current:'Machine DB',src_legacy:'Legacy DB',
@@ -284,4 +284,5 @@ function applyLang(){
   if(typeof renderGeoSettings==='function')renderGeoSettings();
   if(typeof renderStatusBar==='function')renderStatusBar();
   if(typeof render==='function'&&typeof data!=='undefined'&&data)render();
+  if(typeof renderUsageTable==='function')renderUsageTable();
 }

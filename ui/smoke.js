@@ -43,6 +43,17 @@
     click('[data-home="0"]');check(!homeDays&&!$('liveMetrics').hidden,'return to real-time');
     click('[data-view="apps"]');
     fits();
+    const nameSort=$('results').querySelector('[data-sort-key="name"]');
+    if(nameSort){
+      nameSort.click();
+      check($('results').querySelector('[data-sort-key="name"]').dataset.sortDir==='asc','header sort name asc');
+      $('results').querySelector('[data-sort-key="name"]').click();
+      check($('results').querySelector('[data-sort-key="name"]').dataset.sortDir==='desc','header sort name desc');
+      $('results').querySelector('[data-sort-key="count"]').click();
+      check($('results').querySelector('[data-sort-key="count"]').dataset.sortDir==='desc','header sort count desc');
+      $('results').querySelector('[data-sort-key="count"]').click();
+      check($('results').querySelector('[data-sort-key="count"]').dataset.sortDir==='asc','header sort count asc');
+    }
     click('[data-mode="hosts"]');
     fits();
     click('[data-mode="summary"]');
@@ -69,11 +80,16 @@
     check(!$('guard').hidden,'protection');
     fits();
     click('#settings');
-    check(!$('prefs').hidden&&$('health').children.length&&$('keep-hours').valueAsNumber===data.retention.hours,'diagnostics');
+    check(!$('prefs').hidden&&!$('sec-display').hidden&&$('sec-geoip').hidden,'prefs tabbed default');
+    for(const sec of ['sec-geoip','sec-startup','sec-data','sec-service','sec-update','sec-display']){
+      click(`[data-pref-sec="${sec}"]`);
+      check(!$(sec).hidden&&all('#prefs .pref-group').filter(g=>!g.hidden).length===1,'prefs tab '+sec);
+      fits();
+    }
+    check($('health').children.length&&$('keep-hours').valueAsNumber===data.retention.hours,'diagnostics');
     check($('updateCard')&&$('checkUpdate')&&$('sbVersion'),'update section');
     check($('geoCard')&&$('geoDlCity')&&$('geoOnline'),'geoip section');
     check($('archiveCard')&&$('archiveEnabled')&&$('saveArchive'),'archive section');
-    fits();
     click('[data-view="live"]');
     post('check:ok '+JSON.stringify({links:data.links.length,physical:data.links.filter(l=>l.physical).length,
       traffic:total(data.session)>0,etw:!data.app_error,apps:data.apps.length,activeTcp:tcpCount,awayMs:data.away?data.away.to-data.away.from:0,

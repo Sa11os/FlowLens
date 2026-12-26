@@ -874,10 +874,8 @@ function focusCountryOnMap(code) {
     go('apps');
   };
   if ($('mapOpenGeoPrefs')) $('mapOpenGeoPrefs').onclick = () => {
+    if (typeof setPrefSection === 'function') setPrefSection('sec-geoip');
     go('prefs');
-    const btn = document.querySelector('[data-pref-sec="sec-geoip"]');
-    if (btn) all('[data-pref-sec]').forEach(b => b.setAttribute('aria-current', String(b === btn)));
-    $('sec-geoip')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   // Settings → GeoIP buttons

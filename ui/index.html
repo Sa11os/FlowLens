@@ -38,7 +38,7 @@
     </nav>
     <div class="topbar-actions">
       <button class="icon-btn" id="themeToggle" data-i18n-title="theme_toggle" title="切换浅色 / 深色主题" aria-label="切换主题"><i data-i="theme"></i></button>
-      <button id="status" class="status" data-go="prefs" data-i18n-title="service_diag" title="查看服务诊断">正在连接</button>
+      <button id="status" class="status" data-go="prefs" data-pref-target="sec-service" data-i18n-title="service_diag" title="查看服务诊断">正在连接</button>
     </div>
   </div>
 </header>
@@ -47,7 +47,7 @@
   <div class="warning" id="offline" hidden>
     <span id="offlineMessage" role="status"></span>
     <button class="outline" id="retry" data-i18n="retry"><i data-i="refresh"></i>重新连接</button>
-    <button class="link" data-go="prefs" data-i18n="service_diag">服务诊断</button>
+    <button class="link" data-go="prefs" data-pref-target="sec-service" data-i18n="service_diag">服务诊断</button>
   </div>
   <div class="warning" id="errors" role="status" hidden></div>
 
@@ -140,7 +140,6 @@
         <div class="segments" id="mode" role="group" aria-label="列表内容"><button aria-pressed="true" data-mode="summary" data-i18n="tab_apps">活跃应用</button><button data-mode="hosts" data-i18n="tab_hosts">远端 IP</button><button data-mode="sockets" data-i18n="tab_sockets">TCP 连接</button></div>
         <label class="search"><i data-i="search"></i><input type="search" id="search" data-i18n-ph="search_apps" placeholder="搜索应用、PID 或 IP 地址" aria-label="搜索应用、IP 或连接"></label>
         <div class="controls">
-          <select id="sort" aria-label="排序方式"><option value="speed" data-i18n="sort_speed">当前速度</option><option value="sum" data-i18n="sort_sum">累计总量</option><option value="rx" data-i18n="sort_rx">累计下载</option><option value="tx" data-i18n="sort_tx">累计上传</option><option value="count" data-i18n="sort_count">连接数</option><option value="name" data-i18n="sort_name">名称 / IP</option></select>
           <button class="outline" id="monitor" data-i18n="resmon"><i data-i="external"></i>资源监视器</button>
         </div>
       </div>
@@ -321,7 +320,7 @@
           </div>
         </div>
 
-        <div class="pref-group" id="sec-geoip">
+        <div class="pref-group" id="sec-geoip" hidden>
           <h2 class="pref-group-title" data-i18n="pref_geoip">GeoIP 与地图</h2>
           <div class="setting-row">
             <div class="setting-info"><strong data-i18n="lbl_geo_online">无离线库时启用在线 IP 归属地查询</strong><small data-i18n="desc_geo_online">批量查询公网 IP 的国家、省市、运营商与经纬度并缓存到本地 30 天；内网与虚拟代理 IP 仅本地识别，绝不上传。加载离线 MMDB 后自动完全离线运行</small></div>
@@ -357,7 +356,7 @@
           </article>
         </div>
 
-        <div class="pref-group" id="sec-startup">
+        <div class="pref-group" id="sec-startup" hidden>
           <h2 class="pref-group-title" data-i18n="pref_startup">启动与后台</h2>
           <div class="setting-row">
             <div class="setting-info"><strong data-i18n="lbl_autostart">登录 Windows 时自动打开界面</strong><small data-i18n="desc_autostart">仅影响当前 Windows 账户，独立后台采集服务不受此项影响</small></div>
@@ -374,7 +373,7 @@
           <div class="pref-note" id="startupNote" role="status">正在读取当前账户启动设置。采集服务的开机启动独立管理。</div>
         </div>
 
-        <div class="pref-group" id="sec-data">
+        <div class="pref-group" id="sec-data" hidden>
           <h2 class="pref-group-title" data-i18n="pref_data">数据与历史</h2>
           <article>
             <div class="heading"><h2 data-i18n="ret_title">本机热库保留期</h2><span class="muted" data-i18n="ret_unit">单位为天 · 支持 1 至 36500 天（100 年）</span></div>
@@ -436,7 +435,7 @@
           </article>
         </div>
 
-        <div class="pref-group" id="sec-service">
+        <div class="pref-group" id="sec-service" hidden>
           <h2 class="pref-group-title" data-i18n="pref_service">服务与诊断</h2>
           <article>
             <div class="heading"><h2 data-i18n="svc_title">采集服务状态</h2><button id="reconnect" class="link" data-i18n="retry"><i data-i="refresh"></i>重新连接</button></div>
@@ -446,7 +445,7 @@
           </article>
         </div>
 
-        <div class="pref-group" id="sec-update">
+        <div class="pref-group" id="sec-update" hidden>
           <h2 class="pref-group-title" data-i18n="pref_update">软件更新</h2>
           <div class="setting-row">
             <div class="setting-info"><strong data-i18n="lbl_auto_update">启动时自动检查更新</strong><small data-i18n="desc_auto_update">仅在启用后查询 GitHub Releases 最新版本号，不会自动下载或安装</small></div>
@@ -456,7 +455,7 @@
             <div class="heading">
               <div class="perf-title-group">
                 <h2 data-i18n="upd_title">GitHub 版本检查与下载</h2>
-                <span id="updateCurrentVer" class="pill accent-pill mono">v0.7.0</span>
+                <span id="updateCurrentVer" class="pill accent-pill mono">v0.7.1</span>
                 <span id="updateBadge" class="pill" hidden></span>
               </div>
               <div class="controls">
@@ -492,7 +491,7 @@
 
 <footer class="statusbar" aria-label="状态栏">
   <div class="status-left">
-    <button id="sbVersion" class="sb-ver mono" data-i18n-title="upd_sb_title" title="点击检查更新"><span id="sbVersionText">v0.7.0</span><b id="sbUpdateDot" class="sb-ver-dot" hidden></b></button>
+    <button id="sbVersion" class="sb-ver mono" data-i18n-title="upd_sb_title" title="点击检查更新"><span id="sbVersionText">v0.7.1</span><b id="sbUpdateDot" class="sb-ver-dot" hidden></b></button>
     <span class="sep"></span>
     <span id="sbApps">应用 0</span>
     <span id="sbHosts">远端 IP 0</span>
