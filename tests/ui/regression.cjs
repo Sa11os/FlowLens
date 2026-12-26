@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'), path=require('node:path');
 const repo=process.argv[2]||path.resolve(__dirname,'../..');
 const dir=path.join(repo,'ui');
-const code=['i18n.js','world-map-data.js','app.js','charts.js','map.js','reports.js'].map(f=>fs.readFileSync(path.join(dir,f),'utf8')).join('\n');
+const code=['i18n.js','world-map-data.js','app.js','charts.js','map.js','ai.js','reports.js'].map(f=>fs.readFileSync(path.join(dir,f),'utf8')).join('\n');
 const html=fs.readFileSync(path.join(dir,'index.html'),'utf8').replace('/*STYLE*/','').replace('/*SCRIPT*/',code);
 const messages=[],errors=[];
 const {VirtualConsole}=require('jsdom');
@@ -144,6 +144,58 @@ try{
   assert.deepEqual(usageOrder(),['10.0.0.5','93.184.216.34'],'usage sort tx desc');
   click('#historyApps [data-sort-key="tx"]');
   assert.deepEqual(usageOrder(),['93.184.216.34','10.0.0.5'],'usage sort tx asc');
+
+  // AI settings (OpenAI-compatible URL, model, key) and AI analysis quick/custom ranges.
+  click('#settings');click('[data-pref-sec="sec-ai"]');
+  assert.equal($('sec-ai').hidden,false);
+  click('.ai-preset[data-model="deepseek-chat"]');
+  assert.equal($('aiUrl').value,'https://api.deepseek.com/v1');
+  assert.equal($('aiModel').value,'deepseek-chat');
+  $('aiKey').value='sk-demo-1234567890';$('aiKey').oninput();
+  click('#aiSave');
+  const savedAi=JSON.parse(messages.filter(s=>s.startsWith('ai:save:')).at(-1).slice('ai:save:'.length));
+  assert.equal(savedAi.url,'https://api.deepseek.com/v1');
+  assert.equal(savedAi.model,'deepseek-chat');
+  assert.equal(savedAi.key,'sk-demo-1234567890');
+  w.aiConfig({url:'https://api.deepseek.com/v1',model:'deepseek-chat',temperature:null,has_key:true,key_hint:'sk-••••7890',key_error:null,configured:true});
+  assert.equal($('aiKey').value,'','sealed key never echoed into input value');
+  assert.match($('aiKey').placeholder,/sk-••••7890/);
+  assert.equal($('aiClearKey').hidden,false);
+
+  click('[data-view="ai"]');
+  assert.equal($('ai').hidden,false);
+  assert.equal($('aiSetupWarn').hidden,true);
+  for(const mins of [30,60,1440,10080,43200]){
+    click(`#aiPeriod [data-ai-min="${mins}"]`);
+    $('aiQuestion').value='检查后台上传';
+    click('#aiRun');
+    const runReq=JSON.parse(messages.filter(s=>s.startsWith('ai:run:')).at(-1).slice('ai:run:'.length));
+    assert.equal(runReq.end_ms-runReq.start_ms,mins*60000,`ai quick range ${mins}m`);
+    assert.equal(runReq.question,'检查后台上传');
+  }
+  click('#aiPeriod [data-ai-min="0"]');
+  assert.equal($('aiRange').hidden,false);
+  $('aiFrom').value='2026-12-20T08:00';
+  $('aiTo').value='2026-12-20T20:30';
+  click('#aiRun');
+  const customRun=JSON.parse(messages.filter(s=>s.startsWith('ai:run:')).at(-1).slice('ai:run:'.length));
+  assert.equal(customRun.end_ms-customRun.start_ms,12.5*3600*1000,'ai custom datetime range');
+  w.aiState({
+    status:'done',
+    text:'## 总体概况\n- **chrome.exe** 下载 `1.2 GiB`\n<script>window.__xss=1</script>',
+    error:'',
+    start_ms:customRun.start_ms,
+    end_ms:customRun.end_ms,
+    model:'deepseek-chat',
+    started:1000,
+    finished:2500,
+    usage:{total_tokens:321}
+  });
+  assert.equal(Boolean(w.__xss),false,'markdown escapes raw HTML');
+  assert.match($('aiOutput').innerHTML,/<h3>总体概况<\/h3>/);
+  assert.match($('aiOutput').innerHTML,/<strong>chrome\.exe<\/strong>/);
+  assert.match($('aiMeta').textContent,/321 tokens/);
+
   assert.equal(errors.length,0,errors.map(e=>e.message).join(';'));
-  console.log('PASS: homepage switch/range, out-of-order reply, historical adapter, detail transfer, return to live, startup opt-in/disable, icon cache/fallback/unsafe URI, column-header sorting, GeoIP country badges & world map.');
+  console.log('PASS: homepage switch/range, out-of-order reply, historical adapter, detail transfer, return to live, startup opt-in/disable, icon cache/fallback/unsafe URI, column-header sorting, GeoIP country badges, world map & AI traffic analysis.');
 }finally{w.close();}

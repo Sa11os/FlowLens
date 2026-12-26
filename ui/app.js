@@ -18,6 +18,7 @@ const paths = {
   refresh:'M20 10a8 8 0 1 0-1 7M20 4v6h-6',close:'M6 6l12 12M18 6 6 18',
   theme:'M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z',
   globe:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20ZM2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z',
+  spark:'M12 2.5l2.1 6.4 6.4 2.1-6.4 2.1-2.1 6.4-2.1-6.4-6.4-2.1 6.4-2.1Z',
   power:'M12 2v10M18.4 6.6a9 9 0 1 1-12.8 0',
   pin:'M16 3l5 5-2 2-2-1-4 4 1 4-2 2-3-5-5 5-1-1 5-5-5-3 2-2 4 1 4-4-1-2 2-2Z',
   wmin:'M5 12h14',
@@ -107,11 +108,16 @@ function go(next){
     loadEvents();
   }
   if(view==='usage')loadUsage();
+  if(view==='ai'){
+    post('ai:config');
+    post('ai:state');
+    if(typeof syncAiPage==='function')syncAiPage();
+  }
   if(view==='map'){
     if(typeof loadMapHistory==='function'&&typeof mapPeriod!=='undefined'&&mapPeriod!=='live')loadMapHistory();
     if(typeof renderMap==='function')renderMap();
   }
-  if(view==='prefs'){post('startup:get');post('geoip:status');}
+  if(view==='prefs'){post('startup:get');post('geoip:status');post('ai:config');}
   if(view==='live'){loadRank();loadHome();}
   document.querySelector('.workspace')?.scrollTo(0,0);
   render();
@@ -714,7 +720,7 @@ if($('sbVersion')){
 document.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='f'){
     e.preventDefault();
-    const target=view==='apps'?$('search'):view==='usage'?$('appSearch'):view==='guard'?$('eventSearch'):$('quickSearch');
+    const target=view==='apps'?$('search'):view==='usage'?$('appSearch'):view==='guard'?$('eventSearch'):view==='ai'?$('aiQuestion'):$('quickSearch');
     target?.focus();target?.select?.();
   }
 });

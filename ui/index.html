@@ -33,6 +33,7 @@
       <button data-view="apps" data-i18n="nav_apps">应用与连接</button>
       <button data-view="map" data-i18n="nav_map">访问地图</button>
       <button data-view="usage" data-i18n="nav_usage">用量分析</button>
+      <button data-view="ai" data-i18n="nav_ai">AI 分析</button>
       <button data-view="guard" data-i18n="nav_guard">事件与防护<b id="badge" hidden></b></button>
       <button data-view="prefs" id="settings" data-i18n="nav_prefs">设置与诊断<b id="updateNavBadge" class="nav-dot" hidden></b></button>
     </nav>
@@ -210,6 +211,7 @@
         <div class="segments" id="period" role="group" aria-label="查询范围">
           <button aria-pressed="true" data-days="1" data-i18n="p_today">今天</button><button data-days="7" data-i18n="p_7d">近 7 天</button><button data-days="30" data-i18n="p_30d">近 30 天</button><button data-days="365" data-i18n="p_1y">近一年</button><button data-days="0" data-i18n="p_custom">自定义</button>
         </div>
+        <button class="outline" id="usageAi" data-i18n="ai_from_usage"><i data-i="spark"></i>AI 分析</button>
         <button class="outline" id="export" data-i18n="export_csv" disabled><i data-i="export"></i>导出 CSV</button>
       </div>
     </div>
@@ -250,6 +252,47 @@
       <div class="pager" id="histPager" hidden><span data-i18n="sort_by_total">按总用量排序</span>
         <div><button id="histPrev" data-i18n="prev">上一页</button><span id="histPage"></span><button id="histNext" data-i18n="next">下一页</button></div>
       </div>
+    </article>
+  </section>
+
+  <section id="ai" hidden>
+    <div class="title">
+      <h1 data-i18n="ai_title">AI 分析</h1>
+      <div class="controls">
+        <div class="segments" id="aiPeriod" role="group" aria-label="分析时段">
+          <button data-ai-min="30" data-i18n="ai_p_30m">30 分钟</button><button data-ai-min="60" aria-pressed="true" data-i18n="ai_p_1h">1 小时</button><button data-ai-min="1440" data-i18n="ai_p_1d">1 天</button><button data-ai-min="10080" data-i18n="ai_p_7d">7 天</button><button data-ai-min="43200" data-i18n="ai_p_30d">30 天</button><button data-ai-min="0" data-i18n="p_custom">自定义</button>
+        </div>
+      </div>
+    </div>
+    <div class="controls range" id="aiRange" hidden>
+      <input id="aiFrom" type="datetime-local" aria-label="分析起始时间" required><span data-i18n="to">至</span><input id="aiTo" type="datetime-local" aria-label="分析结束时间" required>
+    </div>
+    <div class="warning" id="aiSetupWarn" hidden><span data-i18n="ai_need_cfg">尚未配置 AI 模型。请先填写兼容 OpenAI 格式的 API 地址、模型名称与 API Key。</span><button class="link" data-go="prefs" data-pref-target="sec-ai" data-i18n="ai_go_cfg">前往配置</button></div>
+    <article>
+      <div class="heading">
+        <div class="perf-title-group"><h2 data-i18n="ai_opts">分析选项</h2><span id="aiModelPill" class="pill accent-pill mono" hidden></span></div>
+        <button class="link" data-go="prefs" data-pref-target="sec-ai" data-i18n="ai_cfg_model">配置模型</button>
+      </div>
+      <div class="ai-body">
+        <textarea id="aiQuestion" rows="3" maxlength="2000" data-i18n-ph="ai_q_ph" placeholder="可选：输入你关心的问题，例如「哪些应用在后台大量上传？」「有没有可疑的境外连接？」" aria-label="分析问题"></textarea>
+        <div class="ai-opts">
+          <label><input type="checkbox" id="aiHosts" checked><span data-i18n="ai_inc_hosts">包含远端 IP 与归属地</span></label>
+          <label><input type="checkbox" id="aiEvents" checked><span data-i18n="ai_inc_events">包含监测事件</span></label>
+          <span class="muted mono" id="aiRangeText"></span>
+        </div>
+      </div>
+      <div class="footer">
+        <span class="muted ai-privacy" data-i18n="ai_privacy">仅发送所选时段的统计摘要（应用名、远端 IP、事件）到你配置的 AI 服务</span>
+        <button class="outline" id="aiCancel" data-i18n="ai_stop" hidden>停止</button>
+        <button class="primary" id="aiRun" data-i18n="ai_run">开始分析</button>
+      </div>
+    </article>
+    <article>
+      <div class="heading">
+        <div class="perf-title-group"><h2 data-i18n="ai_report">分析报告</h2><span id="aiBadge" class="pill" hidden></span></div>
+        <div class="controls"><span class="muted" id="aiMeta"></span><button class="link" id="aiCopy" data-i18n="ai_copy" hidden>复制</button></div>
+      </div>
+      <div id="aiOutput" class="ai-output" aria-live="polite"></div>
     </article>
   </section>
 
@@ -297,6 +340,7 @@
         <button data-pref-sec="sec-startup" data-i18n="pref_startup"><i data-i="power"></i>启动与后台</button>
         <button data-pref-sec="sec-data" data-i18n="pref_data"><i data-i="bars"></i>数据与历史</button>
         <button data-pref-sec="sec-service" data-i18n="pref_service"><i data-i="gear"></i>服务与诊断</button>
+        <button data-pref-sec="sec-ai" data-i18n="pref_ai"><i data-i="spark"></i>AI 分析</button>
         <button data-pref-sec="sec-update" data-i18n="pref_update"><i data-i="export"></i>软件更新</button>
       </aside>
       <div class="settings-content">
@@ -445,6 +489,40 @@
           </article>
         </div>
 
+        <div class="pref-group" id="sec-ai" hidden>
+          <h2 class="pref-group-title" data-i18n="pref_ai">AI 分析</h2>
+          <article id="aiCard">
+            <div class="heading">
+              <div class="perf-title-group"><h2 data-i18n="ai_cfg_title">OpenAI 兼容接口</h2><span id="aiCfgBadge" class="pill" hidden></span></div>
+            </div>
+            <div class="archive-body ai-form">
+              <div class="ai-presets">
+                <span class="muted" data-i18n="ai_presets_lbl">常用模板：</span>
+                <button type="button" class="outline ai-preset" data-url="https://api.openai.com/v1" data-model="gpt-4o-mini">OpenAI</button>
+                <button type="button" class="outline ai-preset" data-url="https://api.deepseek.com/v1" data-model="deepseek-chat">DeepSeek</button>
+                <button type="button" class="outline ai-preset" data-url="https://dashscope.aliyuncs.com/compatible-mode/v1" data-model="qwen-plus">Qwen</button>
+                <button type="button" class="outline ai-preset" data-url="https://api.siliconflow.cn/v1" data-model="deepseek-ai/DeepSeek-V3">SiliconFlow</button>
+                <button type="button" class="outline ai-preset" data-url="https://api.moonshot.cn/v1" data-model="moonshot-v1-8k">Moonshot</button>
+                <button type="button" class="outline ai-preset" data-url="http://127.0.0.1:11434/v1" data-model="qwen2.5:7b">Ollama</button>
+              </div>
+              <label class="ai-field"><span class="setting-info"><strong data-i18n="ai_url">API 地址</strong><small data-i18n="ai_url_desc">填写基础地址（如 https://api.openai.com/v1）或完整的 /chat/completions 地址</small></span>
+                <input id="aiUrl" type="text" maxlength="2048" spellcheck="false" autocomplete="off" placeholder="https://api.openai.com/v1"></label>
+              <label class="ai-field"><span class="setting-info"><strong data-i18n="ai_model">模型名称</strong><small data-i18n="ai_model_desc">例如 gpt-4o-mini、deepseek-chat、qwen-plus、llama3.1</small></span>
+                <span class="ai-inline"><input id="aiModel" type="text" maxlength="256" spellcheck="false" autocomplete="off" list="aiModelList" placeholder="gpt-4o-mini"><datalist id="aiModelList"></datalist><button class="outline" id="aiFetchModels" type="button" data-i18n="ai_fetch_models">获取模型列表</button></span></label>
+              <label class="ai-field"><span class="setting-info"><strong>API Key</strong><small data-i18n="ai_key_desc">使用 Windows DPAPI 加密保存在当前账户；本地模型可留空</small></span>
+                <span class="ai-inline"><input id="aiKey" type="password" maxlength="8192" spellcheck="false" autocomplete="new-password" placeholder="sk-..."><button class="outline danger" id="aiClearKey" type="button" data-i18n="ai_clear_key" hidden>清除密钥</button></span></label>
+              <label class="ai-field"><span class="setting-info"><strong data-i18n="ai_temp">温度（可选）</strong><small data-i18n="ai_temp_desc">0 – 2，留空使用模型默认值；部分推理模型不支持自定义</small></span>
+                <input id="aiTemp" type="number" min="0" max="2" step="0.1" placeholder="默认"></label>
+              <div id="aiCfgMsg" class="pref-note" role="status"></div>
+            </div>
+            <div class="footer">
+              <button class="outline" id="aiTest" data-i18n="ai_test">测试连接</button>
+              <button class="primary" id="aiSave" data-i18n="ai_save">保存 AI 设置</button>
+            </div>
+          </article>
+          <div class="pref-note" data-i18n="ai_cfg_note">支持任意兼容 OpenAI Chat Completions 格式的服务（OpenAI、DeepSeek、通义千问、Moonshot、Ollama、vLLM 等）。分析时仅上传所选时段的汇总统计，不上传流量内容。</div>
+        </div>
+
         <div class="pref-group" id="sec-update" hidden>
           <h2 class="pref-group-title" data-i18n="pref_update">软件更新</h2>
           <div class="setting-row">
@@ -455,7 +533,7 @@
             <div class="heading">
               <div class="perf-title-group">
                 <h2 data-i18n="upd_title">GitHub 版本检查与下载</h2>
-                <span id="updateCurrentVer" class="pill accent-pill mono">v0.7.1</span>
+                <span id="updateCurrentVer" class="pill accent-pill mono">v0.8.0</span>
                 <span id="updateBadge" class="pill" hidden></span>
               </div>
               <div class="controls">

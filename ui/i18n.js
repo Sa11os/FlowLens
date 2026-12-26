@@ -1,7 +1,7 @@
 'use strict';
 const I18N = {
   zh: {
-    nav_live:'流量总览',nav_apps:'应用与连接',nav_map:'访问地图',nav_usage:'用量分析',nav_guard:'事件与防护',nav_prefs:'设置与诊断',
+    nav_live:'流量总览',nav_apps:'应用与连接',nav_map:'访问地图',nav_usage:'用量分析',nav_ai:'AI 分析',nav_guard:'事件与防护',nav_prefs:'设置与诊断',
     quick_search:'搜索应用、PID、国家或远端 IP',search_apps:'搜索应用、PID、国家、城市或 IP',
     win_pin:'窗口置顶',win_unpin:'取消置顶',win_min:'最小化',win_max:'最大化',win_restore:'还原',win_close:'关闭',
     theme_toggle:'切换浅色 / 深色主题',
@@ -35,7 +35,7 @@ const I18N = {
     mon_events:'监测事件',search_events:'搜索事件或应用',
     ev_1d:'今天',ev_7d:'近 7 天',ev_30d:'近 30 天',ev_90d:'近 90 天',ev_3y:'近三年',ev_custom:'自定义',
     ev_all:'全部事件',ev_warn:'仅提醒',ev_info:'仅信息',ev_hint:'选择事件查看相应时段的流量',
-    pref_display:'外观与显示',pref_geoip:'GeoIP 与地图',pref_startup:'启动与后台',pref_data:'数据与历史',pref_service:'服务与诊断',pref_update:'软件更新',
+    pref_display:'外观与显示',pref_geoip:'GeoIP 与地图',pref_startup:'启动与后台',pref_data:'数据与历史',pref_service:'服务与诊断',pref_ai:'AI 分析',pref_update:'软件更新',
     lbl_geo_online:'无离线库时启用在线 IP 归属地查询',desc_geo_online:'批量查询公网 IP 的国家、省市、运营商与经纬度并缓存到本地 30 天；内网与虚拟代理 IP 仅本地识别，绝不上传。加载离线 MMDB 后自动完全离线运行',
     geo_db_title:'离线 GeoIP 数据库（MaxMind MMDB）',geo_pick:'选择本地 .mmdb',geo_clear_cache:'清空本地缓存',geo_clear_db:'移除离线库',
     geo_dl_country:'下载轻量国家库',geo_dl_city:'下载完整城市库',
@@ -120,10 +120,37 @@ const I18N = {
     startup_default:'仅当前 Windows 账户；系统启动应用设置可覆盖此注册项。后台采集服务独立运行，手动打开始终显示主窗口。',
     all_nics:'整机自动汇总',gap_hint:'采集缺口',no_record:'暂无记录',
     chart_wait:'等待有效样本',chart_samples:'已采集 {0} 个样本',chart_empty:'该时段暂无采样记录',chart_loading:'正在读取用量',
-    unit_minute:'分钟',unit_hour:'小时',unit_day:'日',unit_month:'月'
+    unit_minute:'分钟',unit_hour:'小时',unit_day:'日',unit_month:'月',
+    ai_title:'AI 流量分析',ai_from_usage:'AI 分析',
+    ai_p_30m:'30 分钟',ai_p_1h:'1 小时',ai_p_1d:'1 天',ai_p_7d:'7 天',ai_p_30d:'30 天',
+    ai_need_cfg:'尚未配置 AI 模型。请先在设置中填写兼容 OpenAI 格式的 API 地址、模型名称与 API Key。',
+    ai_go_cfg:'前往配置',ai_opts:'分析范围与提问',ai_cfg_model:'模型设置',
+    ai_q_ph:'可选：输入你关心的问题，例如「哪些应用在后台持续上传？」「是否存在异常境外连接或突发流量？」',
+    ai_inc_hosts:'包含远端 IP 与归属地',ai_inc_events:'包含监测事件',
+    ai_privacy:'仅发送所选时段的统计摘要（总量、应用排行、远端 IP、监测事件）到你配置的 AI 服务',
+    ai_run:'开始分析',ai_running:'分析中...',ai_stop:'停止',ai_report:'分析报告',ai_copy:'复制 Markdown',ai_copied:'报告已复制到剪贴板',
+    ai_empty:'选择上方快捷时段（30 分钟 / 1 小时 / 1 天 / 7 天 / 30 天）或自定义时间范围，点击「开始分析」生成流量诊断报告。',
+    ai_st_collecting:'汇总数据中',ai_st_thinking:'模型思考中',ai_st_streaming:'正在生成',ai_st_done:'已完成',ai_st_cancelled:'已停止',ai_st_error:'分析失败',
+    ai_msg_collecting:'正在读取并汇总所选时段的本机流量、远端 IP 与监测事件...',
+    ai_msg_thinking:'已发送流量摘要，正在等待模型响应...',
+    ai_msg_thinking_n:'模型正在深度推理（已思考 {0} 字）...',
+    ai_bad_range:'请选择有效的起始与结束时间（结束时间需晚于起始时间）',
+    ai_meta_tokens:'{0} tokens',ai_meta_sec:'耗时 {0}s',
+    ai_cfg_title:'OpenAI 兼容模型设置',ai_presets_lbl:'常用模板：',
+    ai_url:'API 地址 (URL)',ai_url_desc:'填写基础地址（如 https://api.openai.com/v1）或完整的 /chat/completions 地址',
+    ai_model:'模型名称 (Model)',ai_model_desc:'例如 gpt-4o-mini、deepseek-chat、qwen-plus、llama3.1',
+    ai_fetch_models:'获取模型列表',ai_fetching_models:'正在获取...',
+    ai_key_desc:'使用 Windows DPAPI 加密保存在当前账户下，不会明文回显；本地免密模型可留空',
+    ai_key_saved_ph:'已保存密钥（{0}），留空保持不变',ai_key_clear_ph:'将于保存后清除已存密钥',ai_clear_key:'清除密钥',
+    ai_temp:'采样温度（可选）',ai_temp_desc:'0 – 2，留空使用服务端默认值；部分推理模型不支持自定义温度',
+    ai_test:'测试连接',ai_testing:'测试中...',ai_save:'保存 AI 设置',ai_saved:'AI 设置已保存',
+    ai_cfg_note:'支持任意兼容 OpenAI Chat Completions 协议的服务（OpenAI、DeepSeek、通义千问、硅基流动、Moonshot、Ollama、vLLM 等）。分析时仅上传所选时段的汇总统计，绝不采集或上传报文内容。',
+    ai_badge_ready:'已配置',ai_badge_unconfigured:'未配置',
+    ai_test_ok:'连接成功（{0} ms）· 模型回复：{1}',ai_test_fail:'连接测试失败：{0}',
+    ai_models_ok:'已获取 {0} 个可用模型，可在模型输入框下拉选择',ai_models_empty:'接口响应成功，但未返回任何模型条目',ai_models_fail:'获取模型列表失败：{0}'
   },
   en: {
-    nav_live:'Overview',nav_apps:'Apps & IPs',nav_map:'World Map',nav_usage:'Usage',nav_guard:'Events & Firewall',nav_prefs:'Settings',
+    nav_live:'Overview',nav_apps:'Apps & IPs',nav_map:'World Map',nav_usage:'Usage',nav_ai:'AI Analysis',nav_guard:'Events & Firewall',nav_prefs:'Settings',
     quick_search:'Search app, PID, country, or IP',search_apps:'Search app, PID, country, city, or IP',
     win_pin:'Always on top',win_unpin:'Unpin window',win_min:'Minimize',win_max:'Maximize',win_restore:'Restore',win_close:'Close',
     theme_toggle:'Toggle Light / Dark theme',
@@ -157,7 +184,7 @@ const I18N = {
     mon_events:'Monitor Events',search_events:'Search events or apps',
     ev_1d:'Today',ev_7d:'7 Days',ev_30d:'30 Days',ev_90d:'90 Days',ev_3y:'3 Years',ev_custom:'Custom',
     ev_all:'All Events',ev_warn:'Warnings',ev_info:'Info',ev_hint:'Click an event to inspect traffic around that time',
-    pref_display:'Appearance',pref_geoip:'GeoIP & Map',pref_startup:'Startup & Tray',pref_data:'Data & Retention',pref_service:'Service & Diagnostics',pref_update:'Updates',
+    pref_display:'Appearance',pref_geoip:'GeoIP & Map',pref_startup:'Startup & Tray',pref_data:'Data & Retention',pref_service:'Service & Diagnostics',pref_ai:'AI Analysis',pref_update:'Updates',
     lbl_geo_online:'Online IP geolocation when no offline DB is loaded',desc_geo_online:'Batch-resolves public IP country, region, city, ISP, and coordinates with a 30-day local cache. Private/LAN/TUN IPs are always classified locally and never sent. Loading an offline MMDB disables online lookups automatically.',
     geo_db_title:'Offline GeoIP Database (MaxMind MMDB)',geo_pick:'Select Local .mmdb',geo_clear_cache:'Clear Cache',geo_clear_db:'Remove DB',
     geo_dl_country:'Download Country DB',geo_dl_city:'Download City DB',
@@ -242,7 +269,34 @@ const I18N = {
     startup_default:'Current Windows account only; Windows Startup Apps may override. Background collector service runs independently.',
     all_nics:'All Interfaces (Auto)',gap_hint:'Gap',no_record:'No data',
     chart_wait:'Waiting for samples',chart_samples:'{0} samples collected',chart_empty:'No data in this range',chart_loading:'Loading usage',
-    unit_minute:'minute',unit_hour:'hour',unit_day:'day',unit_month:'month'
+    unit_minute:'minute',unit_hour:'hour',unit_day:'day',unit_month:'month',
+    ai_title:'AI Traffic Analysis',ai_from_usage:'AI Analyze',
+    ai_p_30m:'30m',ai_p_1h:'1h',ai_p_1d:'1d',ai_p_7d:'7d',ai_p_30d:'30d',
+    ai_need_cfg:'AI model not configured yet. Set an OpenAI-compatible URL, model name, and API key in Settings.',
+    ai_go_cfg:'Configure Now',ai_opts:'Scope & Prompt',ai_cfg_model:'Model Settings',
+    ai_q_ph:'Optional: ask a specific question, e.g. "Which apps are uploading in the background?" or "Any unusual foreign endpoints?"',
+    ai_inc_hosts:'Include remote IPs & GeoIP',ai_inc_events:'Include monitoring events',
+    ai_privacy:'Only aggregated statistics for the selected range (totals, top apps, remote IPs, events) are sent to your configured endpoint',
+    ai_run:'Analyze',ai_running:'Analyzing...',ai_stop:'Stop',ai_report:'Analysis Report',ai_copy:'Copy Markdown',ai_copied:'Copied report to clipboard',
+    ai_empty:'Pick a quick preset (30m / 1h / 1d / 7d / 30d) or a custom time window above, then click "Analyze" to generate an AI traffic report.',
+    ai_st_collecting:'Collecting',ai_st_thinking:'Thinking',ai_st_streaming:'Streaming',ai_st_done:'Completed',ai_st_cancelled:'Stopped',ai_st_error:'Failed',
+    ai_msg_collecting:'Aggregating local traffic, remote IPs, and events for the selected range...',
+    ai_msg_thinking:'Summary sent — waiting for model response...',
+    ai_msg_thinking_n:'Model reasoning ({0} chars)...',
+    ai_bad_range:'Select a valid start and end time (end must be after start)',
+    ai_meta_tokens:'{0} tokens',ai_meta_sec:'{0}s',
+    ai_cfg_title:'OpenAI-Compatible Endpoint',ai_presets_lbl:'Presets:',
+    ai_url:'API Base URL',ai_url_desc:'Base URL (e.g. https://api.openai.com/v1) or full /chat/completions endpoint',
+    ai_model:'Model Name',ai_model_desc:'e.g. gpt-4o-mini, deepseek-chat, qwen-plus, llama3.1',
+    ai_fetch_models:'Fetch Models',ai_fetching_models:'Fetching...',
+    ai_key_desc:'Encrypted with Windows DPAPI under your current user account and never echoed back; leave blank for local keyless endpoints',
+    ai_key_saved_ph:'Saved ({0}) — leave blank to keep',ai_key_clear_ph:'Saved key will be cleared on save',ai_clear_key:'Clear Key',
+    ai_temp:'Temperature (Optional)',ai_temp_desc:'0 – 2, leave blank for provider default (some reasoning models reject temperature)',
+    ai_test:'Test Connection',ai_testing:'Testing...',ai_save:'Save AI Settings',ai_saved:'AI settings saved',
+    ai_cfg_note:'Works with any OpenAI Chat Completions compatible service (OpenAI, DeepSeek, Qwen, SiliconFlow, Moonshot, Ollama, vLLM, etc.). Only aggregated statistics are sent, never packet payloads.',
+    ai_badge_ready:'Configured',ai_badge_unconfigured:'Not Set',
+    ai_test_ok:'Connected ({0} ms) · Reply: {1}',ai_test_fail:'Connection failed: {0}',
+    ai_models_ok:'Loaded {0} models — select from the Model Name list',ai_models_empty:'Endpoint responded, but returned no models',ai_models_fail:'Failed to fetch models: {0}'
   }
 };
 let activeLang = 'zh';
@@ -282,6 +336,8 @@ function applyLang(){
   if(typeof diagnostics==='function')diagnostics();
   if(typeof renderUpdate==='function')renderUpdate();
   if(typeof renderGeoSettings==='function')renderGeoSettings();
+  if(typeof renderAiConfig==='function')renderAiConfig();
+  if(typeof renderAiState==='function')renderAiState();
   if(typeof renderStatusBar==='function')renderStatusBar();
   if(typeof render==='function'&&typeof data!=='undefined'&&data)render();
   if(typeof renderUsageTable==='function')renderUsageTable();

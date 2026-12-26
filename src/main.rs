@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod admin;
+mod ai;
 mod app_stats;
 mod archive;
 mod client;
@@ -275,6 +276,8 @@ fn window_with_startup(
                 "\n",
                 include_str!("../ui/map.js"),
                 "\n",
+                include_str!("../ui/ai.js"),
+                "\n",
                 include_str!("../ui/reports.js")
             ),
         );
@@ -339,6 +342,17 @@ fn window_with_startup(
             smoke,
             std::sync::Arc::new(move |script| {
                 let _ = geo_proxy.send_event(Message::Script(script));
+            }),
+        )
+    };
+    let ai = {
+        let ai_proxy = events.create_proxy();
+        ai::AiManager::new(
+            &dir,
+            endpoint.clone(),
+            std::sync::Arc::clone(&geoip),
+            std::sync::Arc::new(move |script| {
+                let _ = ai_proxy.send_event(Message::Script(script));
             }),
         )
     };
@@ -420,12 +434,38 @@ fn window_with_startup(
                         ready = true;
                         updater.emit_current();
                         geoip.emit_status();
+                        ai.emit_config();
+                        ai.emit_state();
                         tx.try_send(Command::Ui("ready".into()))
                             .map_err(|e| e.to_string())
                     }
                     "geoip:status" => {
                         geoip.emit_status();
                         Ok(())
+                    }
+                    "ai:config" => {
+                        ai.emit_config();
+                        Ok(())
+                    }
+                    "ai:state" => {
+                        ai.emit_state();
+                        Ok(())
+                    }
+                    "ai:cancel" => {
+                        ai.cancel();
+                        Ok(())
+                    }
+                    s if !smoke && s.starts_with("ai:save:") => ai
+                        .save(&s["ai:save:".len()..])
+                        .map_err(|e| format!("{e:#}")),
+                    s if !smoke && s.starts_with("ai:test:") => ai
+                        .test(&s["ai:test:".len()..])
+                        .map_err(|e| format!("{e:#}")),
+                    s if !smoke && s.starts_with("ai:models:") => ai
+                        .models(&s["ai:models:".len()..])
+                        .map_err(|e| format!("{e:#}")),
+                    s if !smoke && s.starts_with("ai:run:") => {
+                        ai.run(&s["ai:run:".len()..]).map_err(|e| format!("{e:#}"))
                     }
                     "geoip:download:city" if !smoke => {
                         geoip.download_db("city").map_err(|e| e.to_string())

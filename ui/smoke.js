@@ -75,13 +75,22 @@
     click('[data-days="30"]');
     await until(()=>displayedQuery&&displayedQuery.from!==displayedQuery.to&&report.granularity==='day','30 day report');
     check(historyIntervals(report,displayedQuery).length===30,'calendar intervals');
+    click('[data-view="ai"]');
+    check(!$('ai').hidden&&$('aiRange').hidden,'ai analysis view');
+    for(const m of [30,60,1440,10080,43200]){
+      click(`#aiPeriod [data-ai-min="${m}"]`);
+      check($('aiRange').hidden&&$('aiRangeText').textContent.includes('~'),'ai quick period '+m);
+    }
+    click('#aiPeriod [data-ai-min="0"]');
+    check(!$('aiRange').hidden&&$('aiFrom').value&&$('aiTo').value,'ai custom range');
+    fits();
     click('[data-view="guard"]');
     await until(()=>!pending.has('events')&&$('events').children.length,'event query');
     check(!$('guard').hidden,'protection');
     fits();
     click('#settings');
     check(!$('prefs').hidden&&!$('sec-display').hidden&&$('sec-geoip').hidden,'prefs tabbed default');
-    for(const sec of ['sec-geoip','sec-startup','sec-data','sec-service','sec-update','sec-display']){
+    for(const sec of ['sec-geoip','sec-startup','sec-data','sec-service','sec-ai','sec-update','sec-display']){
       click(`[data-pref-sec="${sec}"]`);
       check(!$(sec).hidden&&all('#prefs .pref-group').filter(g=>!g.hidden).length===1,'prefs tab '+sec);
       fits();
@@ -89,6 +98,7 @@
     check($('health').children.length&&$('keep-hours').valueAsNumber===data.retention.hours,'diagnostics');
     check($('updateCard')&&$('checkUpdate')&&$('sbVersion'),'update section');
     check($('geoCard')&&$('geoDlCity')&&$('geoOnline'),'geoip section');
+    check($('aiCard')&&$('aiUrl')&&$('aiModel')&&$('aiKey')&&$('aiSave'),'ai settings section');
     check($('archiveCard')&&$('archiveEnabled')&&$('saveArchive'),'archive section');
     click('[data-view="live"]');
     post('check:ok '+JSON.stringify({links:data.links.length,physical:data.links.filter(l=>l.physical).length,
