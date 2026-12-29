@@ -155,10 +155,10 @@ pub fn respond(
     root: &Path,
     geoip: Option<&GeoIpManager>,
     cmd: &str,
-) -> String {
+) -> crate::Message {
     let (action, raw) = cmd.split_once(':').unwrap_or_default();
     let req: Value = serde_json::from_str(raw).unwrap_or_default();
-    let id = req["id"].clone();
+    let id = req["id"].as_u64().unwrap_or_default();
     let legacy = req["legacy"] == true;
     let parsed = serde_json::from_value::<Query>(req).map_err(anyhow::Error::from);
     if action == "export" {
@@ -166,9 +166,9 @@ pub fn respond(
             Ok(dest) => format!("已导出到 {}", dest.display()),
             Err(e) => format!("导出失败 · {e}"),
         };
-        return format!("toast({})", json!(text));
+        return crate::Message::Toast(text);
     }
-    let (result, error) = match parsed.and_then(|q| {
+    let result = parsed.and_then(|q| {
         let mut res = fetch(endpoint, root, legacy, &q)?;
         if q.kind == "hosts"
             && let Some(geoip) = geoip
@@ -181,11 +181,8 @@ pub fn respond(
             }
         }
         Ok(res)
-    }) {
-        Ok(result) => (result, Value::Null),
-        Err(e) => (Value::Null, json!(e.to_string())),
-    };
-    format!("window.queryResult({id},{result},{error})")
+    });
+    crate::Message::Query(id, result.map_err(|e| e.to_string()))
 }
 #[cfg(test)]
 mod tests {

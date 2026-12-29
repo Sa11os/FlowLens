@@ -3,7 +3,7 @@
 //!
 //! Runs only under the desktop user token, never in the collector service.
 //! The API key is sealed with DPAPI (current user) and is never sent back to
-//! the WebView. Only aggregated statistics of the selected time range
+//! the UI. Only aggregated statistics of the selected time range
 //! (totals, time distribution, app / remote IP ranking, events) are uploaded.
 use crate::{
     client::Endpoint,
@@ -55,7 +55,7 @@ const TOP_HOSTS: usize = 40;
 const TOP_EVENTS: usize = 60;
 const EMIT_INTERVAL: Duration = Duration::from_millis(150);
 
-type Emit = Arc<dyn Fn(String) + Send + Sync>;
+type Emit = Arc<dyn Fn(crate::Message) + Send + Sync>;
 
 // ---------------------------------------------------------------------------
 // Configuration and DPAPI sealed key
@@ -1098,12 +1098,7 @@ fn now_ms() -> i64 {
 }
 
 impl AiManager {
-    pub fn new(
-        dir: &Path,
-        endpoint: Endpoint,
-        geoip: Arc<GeoIpManager>,
-        emit: Arc<dyn Fn(String) + Send + Sync>,
-    ) -> Arc<Self> {
+    pub fn new(dir: &Path, endpoint: Endpoint, geoip: Arc<GeoIpManager>, emit: Emit) -> Arc<Self> {
         let config = monitor::read::<AiConfig>(&dir.join(CONFIG_FILE)).unwrap_or_default();
         Arc::new(Self {
             dir: dir.to_owned(),
@@ -1119,17 +1114,15 @@ impl AiManager {
         })
     }
 
-    fn script(&self, func: &str, value: &impl Serialize) {
-        if let Ok(json) = serde_json::to_string(value) {
-            (self.emit)(format!("window.{func}&&window.{func}({json})"));
-        }
+    fn publish(&self, event: fn(Value) -> crate::Message, value: &impl Serialize) {
+        (self.emit)(event(json!(value)));
     }
 
     pub fn emit_config(&self) {
         let cfg = self.config.lock().unwrap().clone();
         let key = unseal(&cfg.key);
-        self.script(
-            "aiConfig",
+        self.publish(
+            crate::Message::AiConfig,
             &json!({
                 "url": cfg.url,
                 "model": cfg.model,
@@ -1144,7 +1137,7 @@ impl AiManager {
 
     pub fn emit_state(&self) {
         let state = self.state.lock().unwrap().clone();
-        self.script("aiState", &state);
+        self.publish(crate::Message::AiState, &state);
     }
 
     fn validate_form(form: &Form) -> Result<()> {
@@ -1215,7 +1208,7 @@ impl AiManager {
         *cfg = next;
         drop(cfg);
         self.emit_config();
-        (self.emit)("toast(t('ai_saved'))".into());
+        (self.emit)(crate::Message::Toast("AI 设置已保存".into()));
         Ok(())
     }
 
@@ -1227,8 +1220,8 @@ impl AiManager {
         }) {
             Ok(conn) => conn,
             Err(e) => {
-                self.script(
-                    "aiTestResult",
+                self.publish(
+                    crate::Message::AiTestResult,
                     &json!({"ok": false, "error": format!("{e:#}")}),
                 );
                 return Ok(());
@@ -1247,7 +1240,7 @@ impl AiManager {
                 }
                 Err(e) => json!({"ok": false, "ms": ms, "error": format!("{e:#}")}),
             };
-            me.script("aiTestResult", &payload);
+            me.publish(crate::Message::AiTestResult, &payload);
         });
         Ok(())
     }
@@ -1259,7 +1252,10 @@ impl AiManager {
         }) {
             Ok(conn) => conn,
             Err(e) => {
-                self.script("aiModels", &json!({"ok": false, "error": format!("{e:#}")}));
+                self.publish(
+                    crate::Message::AiModels,
+                    &json!({"ok": false, "error": format!("{e:#}")}),
+                );
                 return Ok(());
             }
         };
@@ -1269,7 +1265,7 @@ impl AiManager {
                 Ok(models) => json!({"ok": true, "models": models}),
                 Err(e) => json!({"ok": false, "error": format!("{e:#}")}),
             };
-            me.script("aiModels", &payload);
+            me.publish(crate::Message::AiModels, &payload);
         });
         Ok(())
     }
@@ -1283,7 +1279,7 @@ impl AiManager {
         }
         let snapshot = st.clone();
         drop(st);
-        self.script("aiState", &snapshot);
+        self.publish(crate::Message::AiState, &snapshot);
     }
 
     /// Applies `f` only while generation `id` is still current. Returns false once superseded.
@@ -1295,7 +1291,7 @@ impl AiManager {
         f(&mut st);
         let snapshot = st.clone();
         drop(st);
-        self.script("aiState", &snapshot);
+        self.publish(crate::Message::AiState, &snapshot);
         true
     }
 

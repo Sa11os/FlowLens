@@ -1,6 +1,6 @@
 //! Native Windows system tray (notification area) icon for FlowLens.
 //! Runs a lightweight hidden Win32 window on a dedicated thread so it never
-//! interferes with tao/wry and automatically recovers if Explorer restarts.
+//! interferes with GPUI and automatically recovers if Explorer restarts.
 use std::{
     ptr::{null, null_mut},
     sync::{
@@ -114,7 +114,7 @@ impl Drop for TrayIcon {
     }
 }
 
-fn create_tray_hicon() -> HICON {
+pub(crate) fn create_tray_hicon() -> HICON {
     const SZ: usize = 32;
     let info = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {

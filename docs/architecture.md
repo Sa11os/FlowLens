@@ -2,7 +2,7 @@
 
 **Windows x64 首版已通过本机安装和后台采集验证。**　适用于单台 Windows 10 / 11 电脑。使用方法见 [README](../README.md) 和 [安装说明](../packaging/Usage.md)。下文保留产品目标，最后一节区分当前验证结果与发行验收条件。
 
-安装包注册自动启动的 Windows 服务。日常打开的是普通权限桌面程序。使用 Rust、Tao、Wry、WebView2 和内嵌 SQLite。数据库随程序交付。 [查看早期交互稿](overview.html)　[当前界面源码](../ui/)
+安装包注册自动启动的 Windows 服务。日常打开的是普通权限桌面程序。使用 Rust、GPUI、GPUI Component 和内嵌 SQLite。数据库随程序交付。 [查看早期交互稿](overview.html)　[当前界面源码](../src/desktop/)
 
 **第一版优先级**　先验证关窗持续采集和重新连接，再做长期历史与专业界面。数据留在本机。托盘常驻、逐连接长期明细、多机同步和独立分析数据库均列为可选扩展。
 
@@ -11,7 +11,7 @@
 | 场景 | 目标行为 |
 | --- | --- |
 | 启动 Windows、尚在登录页 | 服务由 Windows 自动拉起，网卡就绪后建立基线，从下一次有效采样开始统计。首次安装说明整机采集范围、保留期和查看权限。 |
-| 关闭窗口、退出界面、注销、切换用户 | 桌面进程和 WebView 退出。服务继续采集、写库、生成事件。托盘通知是可选项，独立于采集。 |
+| 关闭窗口、退出界面、注销、切换用户 | 默认退出桌面进程。启用关闭到托盘时隐藏 GPUI 窗口并暂停 TCP 详情采集。服务继续采集、写库、生成事件。托盘通知是可选项，独立于采集。 |
 | 重新打开或打开第二个窗口 | 连接同一个服务，先取今日累计和最近 15 分钟采样，再接收增量。展示「服务启动以来」和「今日」两种范围。 |
 | 冻结图表 | 只固定当前视图。恢复时按序号追赶，超出缓存就重取快照。 |
 | 应用采集受限 | 网卡总量照常更新，应用栏显示「—」与影响时段。服务重试 ETW，记录恢复时间。 |
@@ -19,7 +19,7 @@
 | 服务离线或界面断连 | 区分「正在重连」和「服务已停止」。现有窗口标注最后更新时间，新窗口可诊断和重试。采集权始终归服务。 |
 | 主动停采、卸载 | 提供单独的管理入口与确认，显示停采影响。停机时停止接收新数据、排空缓冲、提交、释放会话。卸载默认保留历史，清除历史单独确认。 |
 
-[main.rs](../src/main.rs) 区分桌面、服务、开发后台和管理助手入口。关闭窗口只结束 [桌面客户端](../src/client.rs)，并保存本次采样位置。[后台采集](../src/monitor.rs) 独立运行，由 [服务管理器回调](../src/host.rs) 接收停止和关机通知。相关 Windows 机制见 [自动启动](https://learn.microsoft.com/en-us/windows/win32/services/automatically-starting-services)、[服务和桌面通信](https://learn.microsoft.com/en-us/windows/win32/services/interactive-services) 及[失败恢复动作](https://learn.microsoft.com/en-us/windows/win32/api/winsvc/ns-winsvc-service_failure_actionsw)。
+[main.rs](../src/main.rs) 区分桌面、服务、开发后台和管理助手入口。退出桌面程序时结束 [桌面客户端](../src/client.rs)，并保存本次采样位置。[后台采集](../src/monitor.rs) 独立运行，由 [服务管理器回调](../src/host.rs) 接收停止和关机通知。相关 Windows 机制见 [自动启动](https://learn.microsoft.com/en-us/windows/win32/services/automatically-starting-services)、[服务和桌面通信](https://learn.microsoft.com/en-us/windows/win32/services/interactive-services) 及[失败恢复动作](https://learn.microsoft.com/en-us/windows/win32/api/winsvc/ns-winsvc-service_failure_actionsw)。
 
 ## 2. 两个常规进程，一个按需助手
 
@@ -34,7 +34,7 @@
     └─ 增量快照、按需查询、健康检查
                     │ 本机命名管道
                     ▼
-  FlowLens.exe           普通权限，原生桥接 + WebView2
+  FlowLens.exe           普通权限，GPUI 原生窗口
                     │ 用户主动操作，Windows 提权确认
                     ▼
   FlowLens.Admin.exe     单次管理操作，完成即退出
@@ -45,6 +45,7 @@
 - **采集**　复用 [network.rs](../src/network.rs)、[traffic.rs](../src/traffic.rs) 和 [app_stats.rs](../src/app_stats.rs)。网卡按 GUID 差分，速率除以真实经过时间。区分读取失败、网卡离线和计数器回退。保留自动汇总策略，优先物理网卡，仅虚拟网卡在线时提示口径变化。总量包括局域网流量。
 - **应用归因**　继续用 ETW 汇总 TCP / UDP 收发，过滤回环，按应用文件名合并。无法可靠归属的字节进入「未知应用」。网卡计数与应用事件分别展示，协议开销、转发和丢失事件都会造成差异。首版提供整机应用排行和单网卡趋势，应用与网卡的交叉归因另行验证。
 - **采集健康**　同机仅有一个采集者。核对固定 ETW 会话名称、GUID 与存活持有者，确认归属后才回收遗留会话。检测线程退出、丢失事件和缓冲溢出，按 5 秒、30 秒、2 分钟退避重试。登录用户数与采集数解耦。采样线程仅做对时间敏感的工作，数据库、规则枚举、客户端发送独立调度。
+- **桌面渲染**　[窗口入口](../src/desktop/mod.rs) 在普通用户进程启动 GPUI，按需创建输入控件。[事件处理](../src/desktop/events.rs) 通过 Rust 消息接收后台采样、查询结果、更新、GeoIP 和 AI 进度。查询按视图和请求序号匹配，过期回复直接丢弃。图表与地图使用 GPUI Canvas，边界、旗帜与图标取自内嵌资源。安装、服务和管理入口沿用原有进程权限。
 - **界面通信**　[本机管道](../src/pipe.rs) 提供带版本的请求与应答。先取截至序号 N 的快照，再由桌面端每秒请求 N 之后的样本，按实例和序号去重。服务重启后重取快照。历史查询分页。所有窗口关闭后，后台继续采集及告警，省去界面序列化。桌面端按需读取当前用户可见的 TCP 端点及进程详情。
 - **设置**　主题、单位、窗口布局保留在用户目录。采集周期、保留期、上传阈值归整机配置，受权管理。后台高上传延续现有 5 MiB/s 持续 10 秒、冷却 5 分钟的初始值。跨重启记录事件时间与已读位置，新应用提醒按保留期去重。
 - **离开期间用量**　记录该用户最后一个窗口断开时的时间、服务实例、采样序号和服务累计值。用户再次打开时，取同一实例的计数差。跨午夜仍用连续计数。若服务重启，改从持久记录查询完整时间桶，标明覆盖区间、精度及缺口。标记与已读位置仅向对应用户公开，首次打开直接显示正常总览。
@@ -53,7 +54,7 @@
 
 1. 主库及诊断放在 %ProgramData%\FlowLens 下的受限目录，由专用服务身份和管理员维护。默认只有安装时指定的查看者与管理员可查整机统计，其他本机账户须明确授权。登录前、其他会话产生的用量属于整机。实时 PID、路径和地址按调用者可见范围过滤。
 2. [安装脚本](../packaging/Install.ps1) 将服务配置为 LocalSystem，并将所需特权限定为 SeChangeNotifyPrivilege 和 SeSystemProfilePrivilege。桌面独立运行。相关接口见 [SystemTraceProvider](https://learn.microsoft.com/en-us/windows/win32/etw/configuring-and-starting-a-systemtraceprovider-session)、[StartTraceW](https://learn.microsoft.com/en-us/windows/win32/api/evntrace/nf-evntrace-starttracew)、[ProcessTrace](https://learn.microsoft.com/en-us/windows/win32/api/evntrace/nf-evntrace-processtrace) 及[管道客户端身份核验](https://learn.microsoft.com/en-us/windows/win32/api/namedpipeapi/nf-namedpipeapi-impersonatenamedpipeclient)。
-3. 本机管道使用[明确的访问控制表](https://learn.microsoft.com/en-us/windows/win32/ipc/named-pipe-security-and-access-rights)和 [PIPE_REJECT_REMOTE_CLIENTS](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-createnamedpipea)。双方核实对端身份，服务端逐项授权。协议限制消息大小、查询范围、分页和并发。WebView 只调用固定业务操作，查询参数类型化，服务只执行预定义语句。对外监听端口数为零。
+3. 本机管道使用[明确的访问控制表](https://learn.microsoft.com/en-us/windows/win32/ipc/named-pipe-security-and-access-rights)和 [PIPE_REJECT_REMOTE_CLIENTS](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-createnamedpipea)。双方核实对端身份，服务端逐项授权。协议限制消息大小、查询范围、分页和并发。GPUI 视图调用固定业务操作，查询参数类型化，服务只执行预定义语句。对外监听端口数为零。
 4. 防火墙操作保留原生确认。新增阻止时，[提权助手](../src/admin.rs) 再次核实实时进程与绝对路径，保护系统目录、链接和所有 FlowLens 组件。解除时核实规则保存的路径与 [规则归属](../src/rules.rs)，覆盖应用已退出或卸载的场景。助手只接受列举的管理动作。FlowLens 历史中的规则事件只记录时间、操作和程序文件名，Windows 防火墙单独保存规则所需的完整路径。
 
 ## 3. 存储和日志
@@ -128,7 +129,19 @@ SQL 是查询语言，当前项目用的是内嵌 SQLite。[psql](https://www.po
 
 **迁移策略**　旧版保存每用户的整机小时数据和应用日数据。升级时先结束旧采集。桌面首次打开旧库时由[归档模块](../src/history/archive.rs) 用 [SQLite Backup API](https://www.sqlite.org/backup.html) 创建一致性快照，核验日期、行数和收发总量。旧历史作为当前用户的独立只读来源，保留原粒度与权限。整机服务从启动时开始记账。安装脚本在升级前离线复制程序、数据库及相关文件，用于安装失败后的回滚。
 
-### 本轮开发验证
+### GPUI 桌面验证
+
+在 Windows 的普通用户会话中运行以下调试检查。自检将数据放到 `%TEMP%\FlowLens-probe\smoke-<id>`，由父进程管理采集进程和临时目录。隐藏窗口显式设置客户区尺寸并执行 GPUI 布局和绘制。
+
+| 命令 | 验证范围 |
+| --- | --- |
+| `cargo run --locked -- --smoke` | 1190×790 和 830×600 两种窗口尺寸，七个主页面、七个设置分区、实时曲线冻结与恢复、全局搜索、历史与事件查询、语言和主题切换。 |
+| `cargo run --locked -- --cycle` | 同一隔离后台先后连接两个独立窗口进程，检查退出时的书签、重开后的偏好、关窗期间的落盘及采样回填。 |
+| `cargo run --locked -- --probe` | 独立采集、断连、增量回填、历史查询、CSV 导出、数据库备份与停止。 |
+
+自检跳过真实 ETW 会话、系统服务注册、防火墙写入、在线 GeoIP、AI 请求和安装升级。发布前应另行验证系统托盘、静默启动、已安装服务的权限与自动升级流程。
+
+### 早期版本验证记录（迁移 GPUI 前）
 
 | 场景 | 结果 |
 | --- | --- |

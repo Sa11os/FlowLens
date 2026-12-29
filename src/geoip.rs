@@ -291,12 +291,16 @@ pub struct GeoIpManager {
     inner: Arc<Mutex<Inner>>,
     wake: Arc<Condvar>,
     cancel_dl: Arc<AtomicBool>,
-    emit: Arc<dyn Fn(String) + Send + Sync>,
+    emit: Arc<dyn Fn(crate::Message) + Send + Sync>,
     stop: Arc<AtomicBool>,
 }
 
 impl GeoIpManager {
-    pub fn new(root_dir: &Path, smoke: bool, emit: Arc<dyn Fn(String) + Send + Sync>) -> Arc<Self> {
+    pub fn new(
+        root_dir: &Path,
+        smoke: bool,
+        emit: Arc<dyn Fn(crate::Message) + Send + Sync>,
+    ) -> Arc<Self> {
         let dir = root_dir.join("GeoIP");
         let config = if smoke {
             GeoConfig {
@@ -371,18 +375,14 @@ impl GeoIpManager {
 
     pub fn emit_status(&self) {
         let st = self.status();
-        if let Ok(json) = serde_json::to_string(&st) {
-            (self.emit)(format!("window.geoStatus&&window.geoStatus({json})"));
-        }
+        (self.emit)(crate::Message::GeoStatus(json!(st)));
     }
 
     fn emit_updates(&self, updates: &HashMap<String, GeoInfo>) {
         if updates.is_empty() {
             return;
         }
-        if let Ok(json) = serde_json::to_string(updates) {
-            (self.emit)(format!("window.geoUpdate&&window.geoUpdate({json})"));
-        }
+        (self.emit)(crate::Message::GeoUpdate(json!(updates)));
     }
 
     /// Synchronously resolves any IP that is special, present in the loaded MMDB,
@@ -618,13 +618,13 @@ impl GeoIpManager {
                             } else {
                                 "GeoLite2-Country 离线库已就绪"
                             };
-                            (mgr.emit)(format!("toast({})", json!(msg)));
+                            (mgr.emit)(crate::Message::Toast(msg.into()));
                         }
                         Err(err) => {
                             let cancelled = mgr.cancel_dl.load(Ordering::Relaxed);
                             guard.error = (!cancelled).then(|| err.to_string());
                             if cancelled {
-                                (mgr.emit)("toast('已取消下载 GeoIP 数据库')".into());
+                                (mgr.emit)(crate::Message::Toast("已取消下载 GeoIP 数据库".into()));
                             }
                         }
                     }

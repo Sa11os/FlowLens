@@ -7,18 +7,22 @@ pub(super) const PIXELS: usize = SIZE * SIZE * 4;
 /// contribution, including legacy masked icons whose raw alpha is zero.
 pub(super) fn rgba(black: &[u8], white: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(black.len());
-    for (b, w) in black.chunks_exact(4).zip(white.chunks_exact(4)) {
+    for (b, w) in black
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(white.as_chunks::<4>().0)
+    {
         let diff = (0..3)
             .map(|i| w[i].saturating_sub(b[i]) as u16)
             .sum::<u16>()
             / 3;
         let alpha = 255u16 - diff;
         for i in [2, 1, 0] {
-            out.push(if alpha == 0 {
-                0
-            } else {
-                ((b[i] as u16 * 255 + alpha / 2) / alpha).min(255) as u8
-            });
+            let component = (u16::from(b[i]) * 255 + alpha / 2)
+                .checked_div(alpha)
+                .unwrap_or_default();
+            out.push(component.min(255) as u8);
         }
         out.push(alpha as u8);
     }

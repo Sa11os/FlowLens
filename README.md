@@ -1,13 +1,13 @@
 # FlowLens
 
-Windows 10 / 11 x64 本地流量监控工具。Rust 负责采集和入库，桌面界面使用 Tao、Wry 和 WebView2。程序内嵌 SQLite，安装时无需 Docker、外置数据库、Node.js 或本地 HTTP 服务。
+Windows 10 / 11 x64 本地流量监控工具。Rust 负责采集和入库，桌面窗口、图表和交互界面使用 GPUI，输入控件使用 GPUI Component。程序内嵌 SQLite，安装时无需 Docker、外置数据库、Node.js 或本地 HTTP 服务。
 
 ## 启动和安装
 
 | 需要 | 入口 | 运行方式 |
 | --- | --- | --- |
 | 从源码运行 | 双击 [start.bat](start.bat) | 优先连接已安装服务。服务缺席时，自动启动当前用户的独立开发后台。关窗后继续统计，注销或重启后需手动打开。 |
-| 制作发布包 | 在项目目录执行 `.\packaging\Build.ps1` | 生成 target\FlowLens-win-x64.zip 与同名展开目录，校验 ZIP 内所有文件。 |
+| 制作发布包 | 在项目目录执行 `.\packaging\Build.ps1` | 安装包和便携版 ZIP 归档到 dist/releases/v版本号/，最新安装包同步到 dist/latest/。 |
 | 安装、升级 | 在展开目录双击 Install.bat | 从日常账户发起并确认 UAC，注册自动启动的 Windows 服务，建立桌面快捷方式。 |
 | 暂停采集 | 设置与诊断 → 停止服务 | 开发后台还可使用 start.bat --stop-background。安装版可在设置页恢复并启动。 |
 | 卸载 | 在展开目录双击 Uninstall.bat | 卸载服务、程序和快捷方式，保留历史、配置、备份和现有防火墙规则。 |
@@ -50,25 +50,25 @@ Windows 10 / 11 x64 本地流量监控工具。Rust 负责采集和入库，桌�
 
 ## 开发与验证
 
-开发环境使用 Rust stable MSVC、Visual Studio C++ 构建工具、Windows SDK 和 WebView2 Runtime。命名管道往返测试需要常规 Windows 用户令牌。自检用 target\smoke-* 隔离目录，采集真实网卡和本地 TCP 快照，跳过真实 ETW 注册、系统服务安装与防火墙写入。
+开发环境使用 Rust stable MSVC、Visual Studio C++ 构建工具、Windows SDK，桌面运行需要支持 Direct3D 11 的图形环境。命名管道往返测试需要常规 Windows 用户令牌。自检用 %TEMP%\FlowLens-probe\smoke-* 隔离目录，采集真实网卡和本地 TCP 快照，跳过真实 ETW 注册、系统服务安装与防火墙写入。
 
 ~~~powershell
-cargo fmt --check
+cargo fmt --all -- --check
 cargo clippy --locked --all-targets -- -D warnings
-cargo test --locked -- --include-ignored
+cargo test --locked
+cargo run --locked -- --smoke
 .\packaging\Test-Setup.ps1
-.\start.bat --smoke
 .\start.bat --probe
 .\start.bat --cycle
 .\start.bat --soak
 ~~~
 
-- --include-ignored 会额外查询 GitHub 公开发布信息、读取本机防火墙状态，在已安装服务时还会用正式客户端协议只读检查 8 秒断连期间的采集及落盘。请以有查看权限的普通用户运行。
+- 可选的 `cargo test --locked -- --include-ignored` 会额外查询 GitHub 公开发布信息、读取本机防火墙状态，在已安装服务时还会用正式客户端协议只读检查 8 秒断连期间的采集及落盘。请以有查看权限的普通用户运行。
 - Test-Setup.ps1 检查启动脚本编码、权限条目及临时文件的权限回读。请在普通用户 PowerShell 下运行。
-- --smoke 用隐藏 WebView2 检查五个页面，--probe 验证采集、断连、查询、CSV、备份和停止。
+- --smoke 使用独立采集后台和隐藏 GPUI 窗口，绘制七个主页面与七个设置分区，检查查询、曲线冻结、输入和偏好读写，--probe 验证采集、断连、查询、CSV、备份和停止。
 - --cycle 让两个独立桌面客户端先后启动、完全退出，验证关窗期间统计和曲线回填。--soak 断开所有客户端 600 秒后检查后台落盘及采样序号。
 - 发布前另在可重启的 Windows 环境验证实际安装、登录前采集、ETW 归因、停复服务、注销、升级与卸载、真实出站规则和 72 小时资源趋势。
 
 ## 代码入口
 
-服务生命周期在 [host.rs](src/host.rs)，命名管道和权限核验在 [pipe.rs](src/pipe.rs)。[monitor.rs](src/monitor.rs) 管理采样，[writer.rs](src/writer.rs) 负责写入和维护，[history](src/history/) 管理数据结构与查询。[client.rs](src/client.rs) 桥接界面与后台，[admin.rs](src/admin.rs) 处理管理操作，[reports.rs](src/reports.rs) 负责查询及导出。界面源文件在 [ui](ui/)。
+服务生命周期在 [host.rs](src/host.rs)，命名管道和权限核验在 [pipe.rs](src/pipe.rs)。[monitor.rs](src/monitor.rs) 管理采样，[writer.rs](src/writer.rs) 负责写入和维护，[history](src/history/) 管理数据结构与查询。[client.rs](src/client.rs) 桥接界面与后台，[admin.rs](src/admin.rs) 处理管理操作，[reports.rs](src/reports.rs) 负责查询及导出。[桌面入口](src/desktop/mod.rs) 管理 GPUI 窗口生命周期，[消息处理](src/desktop/events.rs) 负责采样回填和异步查询，[页面框架](src/desktop/shell.rs) 负责导航与快捷键。地图边界和旗帜随程序嵌入。

@@ -175,8 +175,7 @@ fn fetch_events_slice(
     q: &Query,
     first_day: i64,
     last_day: i64,
-    start: i64,
-    end: i64,
+    span: &Range,
     limit: i64,
     offset: i64,
 ) -> Result<Vec<Value>> {
@@ -197,8 +196,8 @@ fn fetch_events_slice(
             params![
                 first_day,
                 last_day,
-                start,
-                end,
+                span.start,
+                span.end,
                 level,
                 q.filter.trim().to_lowercase(),
                 limit,
@@ -274,8 +273,7 @@ fn fetch_events_federated(
                 q,
                 hot_first,
                 span.last,
-                span.start,
-                span.end,
+                span,
                 LIMIT,
                 i64::from(q.offset),
             )?
@@ -304,8 +302,7 @@ fn fetch_events_federated(
                     q,
                     hot_first,
                     span.last,
-                    span.start,
-                    span.end,
+                    span,
                     target as i64,
                     remaining_offset as i64,
                 )?;
@@ -313,16 +310,8 @@ fn fetch_events_federated(
                 collected.append(&mut rows);
             }
         } else {
-            let mut rows = fetch_events_slice(
-                hot,
-                q,
-                hot_first,
-                span.last,
-                span.start,
-                span.end,
-                target as i64,
-                0,
-            )?;
+            let mut rows =
+                fetch_events_slice(hot, q, hot_first, span.last, span, target as i64, 0)?;
             collected.append(&mut rows);
         }
     }
@@ -363,8 +352,7 @@ fn fetch_events_federated(
                     q,
                     sub_first,
                     sub_last,
-                    span.start,
-                    span.end,
+                    span,
                     need,
                     remaining_offset as i64,
                 )?;

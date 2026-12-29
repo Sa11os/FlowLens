@@ -100,7 +100,7 @@ fn render(icon: HICON) -> Option<Vec<u8>> {
             DeleteDC(dc);
             return None;
         }
-        SetStretchBltMode(dc, HALFTONE as i32);
+        SetStretchBltMode(dc, HALFTONE);
         SetBrushOrgEx(dc, 0, 0, null_mut());
         let draw = |background: u8| -> Option<Vec<u8>> {
             // DIB is exclusively owned by this DC; flush between CPU and GDI.

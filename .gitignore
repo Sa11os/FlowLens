@@ -7,5 +7,4 @@
 /.idea/
 .vs/
 
-/tests/ui/node_modules/
 /tests/portable-icons/target/

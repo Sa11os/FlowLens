@@ -757,7 +757,7 @@ fn parse_release(json: &Value) -> Result<ReleaseInfo> {
     })
 }
 
-/// Driven by the desktop event loop, including when WebView timers are throttled.
+/// Driven by the desktop event loop even when the window is in the tray.
 #[derive(Default)]
 pub struct UpdateSchedule {
     next: Option<Instant>,

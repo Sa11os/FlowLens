@@ -107,10 +107,10 @@ impl Endpoint {
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Preferences {
-    bits: bool,
-    theme: String,
-    lang: String,
-    read: i64,
+    pub bits: bool,
+    pub theme: String,
+    pub lang: String,
+    pub read: i64,
     pub close_to_tray: bool,
     pub auto_update: bool,
 }
@@ -133,10 +133,6 @@ impl Preferences {
         monitor::read(&root.join("preferences.json"))
             .or_else(|| monitor::read(&root.join("settings.json")))
             .unwrap_or_default()
-    }
-
-    pub fn load_script(&self) -> String {
-        format!("window.loadPreferences({})", json!(self))
     }
 }
 
@@ -355,7 +351,7 @@ impl Desktop {
             last_saved: Instant::now(),
         }
     }
-    fn pull(&mut self) -> Result<String> {
+    fn pull(&mut self) -> Result<Value> {
         let mut v = self.endpoint.request(Call::Snapshot {
             instance: self.last.instance.clone(),
             after: self.last.seq,
@@ -391,7 +387,7 @@ impl Desktop {
         if self.last_saved.elapsed().as_secs() >= 15 {
             self.checkpoint();
         }
-        Ok(serde_json::to_string(&v)?)
+        Ok(v)
     }
     fn checkpoint(&mut self) {
         if self.last.at > 0 {
@@ -401,7 +397,7 @@ impl Desktop {
     }
     fn action(&mut self, msg: &str) -> Result<&'static str> {
         if let Some(args) = msg.strip_prefix("prefs:") {
-            let mut prefs: Preferences = serde_json::from_str(args)?;
+            let prefs: Preferences = serde_json::from_str(args)?;
             ensure!(
                 matches!(prefs.theme.as_str(), "" | "auto" | "light" | "dark"),
                 "主题无效"
@@ -410,7 +406,6 @@ impl Desktop {
                 matches!(prefs.lang.as_str(), "" | "auto" | "zh" | "en"),
                 "语言无效"
             );
-            prefs.bits = self.prefs.bits;
             monitor::save(&self.root.join("preferences.json"), &prefs)?;
             self.prefs = prefs;
             return Ok("");
@@ -480,7 +475,7 @@ impl Desktop {
         self.details.next = None;
         Ok(message)
     }
-    fn offline(&self, e: anyhow::Error) -> String {
+    fn offline(&self, e: anyhow::Error) -> crate::Message {
         let state = if self.endpoint.machine() {
             host::status()
         } else if self.stopped {
@@ -493,7 +488,7 @@ impl Desktop {
             "stopped" => "请在设置与诊断中启动采集".into(),
             _ => format!("正在连接后台 · {e}"),
         };
-        format!("window.serviceStatus({},{})", json!(state), json!(label))
+        crate::Message::Offline(state, label)
     }
 }
 
@@ -516,12 +511,7 @@ pub fn run(
     let query_geo = Arc::clone(&geoip);
     thread::spawn(move || {
         while let Ok(msg) = queries.recv() {
-            if !output(crate::Message::Script(reports::respond(
-                &source,
-                &base,
-                Some(&query_geo),
-                &msg,
-            ))) {
+            if !output(reports::respond(&source, &base, Some(&query_geo), &msg)) {
                 break;
             }
         }
@@ -540,10 +530,14 @@ pub fn run(
                         if tx.try_send(s.to_owned()).is_err() {
                             let id = serde_json::from_str::<Value>(s.split_once(':').unwrap().1)
                                 .unwrap_or_default()["id"]
-                                .clone();
-                            emit(crate::Message::Script(format!(
-                                "window.queryResult({id},null,'查询繁忙，请稍后重试')"
-                            )));
+                                .as_u64()
+                                .unwrap_or_default();
+                            let busy = "查询繁忙，请稍后重试".to_owned();
+                            emit(if s.starts_with("export:") {
+                                crate::Message::Toast(busy)
+                            } else {
+                                crate::Message::Query(id, Err(busy))
+                            });
                         }
                         continue;
                     }
@@ -551,22 +545,20 @@ pub fn run(
                         let message = match client.action(&s) {
                             Ok(m) => {
                                 if s.starts_with("clear:") || s == "restore" {
-                                    emit(crate::Message::Script("window.resetHistory?.()".into()));
+                                    emit(crate::Message::ResetHistory);
                                 }
                                 m.to_string()
                             }
                             Err(e) => e.to_string(),
                         };
                         if !message.is_empty() {
-                            emit(crate::Message::Script(format!("toast({})", json!(message))));
+                            emit(crate::Message::Toast(message));
                         }
-                        if s.starts_with("prefs:") {
-                            if message.is_empty() {
-                                emit(crate::Message::Preferences(client.prefs.clone()));
-                            } else {
-                                emit(crate::Message::Script(client.prefs.load_script()));
+                        if s.starts_with("prefs:") || s.starts_with("settings:") {
+                            emit(crate::Message::Preferences(client.prefs.clone()));
+                            if s.starts_with("prefs:") {
+                                continue;
                             }
-                            continue;
                         }
                     }
                 }
@@ -575,7 +567,7 @@ pub fn run(
             Err(RecvTimeoutError::Timeout) => {
                 let output = match client.pull() {
                     Ok(s) => crate::Message::Frame(s),
-                    Err(e) => crate::Message::Script(client.offline(e)),
+                    Err(e) => client.offline(e),
                 };
                 if !emit(output) {
                     break;

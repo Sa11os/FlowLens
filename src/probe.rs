@@ -61,6 +61,17 @@ impl TestHost {
             }
         }
     }
+    fn run_ui(&self) -> Result<std::process::ExitStatus> {
+        let id = self
+            .dir
+            .file_name()
+            .and_then(|s| s.to_str())
+            .and_then(|s| s.strip_prefix("smoke-"))
+            .context("自检目录异常")?;
+        Ok(Command::new(std::env::current_exe()?)
+            .args(["--probe-ui", id])
+            .status()?)
+    }
     fn snapshot(&self) -> Result<serde_json::Value> {
         self.endpoint.request(Call::Snapshot {
             instance: String::new(),
@@ -94,26 +105,20 @@ impl Drop for TestHost {
 }
 pub fn smoke() -> Result<()> {
     let mut host = TestHost::start()?;
-    let result = crate::window(host.dir.clone(), host.endpoint.clone(), false);
+    // Keep ownership of the temporary worker in the parent even when a
+    // graphics driver or native UI callback terminates the window process.
+    let status = host.run_ui()?;
     host.stop()?;
-    result
+    ensure!(status.success(), "GPUI 自检失败 ({status})");
+    Ok(())
 }
 
 /// Exercise two independent desktop lifecycles. The sampler runs in a third
-/// process. Both desktop processes must exit fully, including WebView2.
+/// process. Both desktop processes must exit fully, including the GPUI event loop.
 pub fn cycle() -> Result<()> {
     let mut host = TestHost::start()?;
-    let id = host
-        .dir
-        .file_name()
-        .and_then(|name| name.to_str())
-        .and_then(|name| name.strip_prefix("smoke-"))
-        .context("自检目录异常")?
-        .to_owned();
     for pass in 0..2 {
-        let status = Command::new(std::env::current_exe()?)
-            .args(["--probe-ui", &id])
-            .status()?;
+        let status = host.run_ui()?;
         ensure!(status.success(), "第 {} 次窗口自检失败", pass + 1);
         if pass == 0 {
             ensure!(
@@ -124,7 +129,7 @@ pub fn cycle() -> Result<()> {
         }
     }
     host.stop()?;
-    println!("PASS two full WebView client lifecycles, persisted bookmark and ring replay");
+    println!("PASS two full GPUI client lifecycles, persisted bookmark and ring replay");
     Ok(())
 }
 pub fn run(seconds: u64) -> Result<()> {
