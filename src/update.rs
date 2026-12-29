@@ -45,6 +45,8 @@ const RELEASES_PAGE_URL: &str = "https://github.com/Sa11os/FlowLens/releases";
 const MAX_METADATA_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_INSTALLER_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_REDIRECTS: usize = 5;
+const CHECK_INTERVAL: Duration = Duration::from_secs(24 * 3600);
+const RETRY_INTERVAL: Duration = Duration::from_secs(3600);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct SemVer {
@@ -286,6 +288,82 @@ fn query_content_length(request: *mut core::ffi::c_void) -> Option<u64> {
         .ok()
 }
 
+struct Response {
+    // Close the request before its parent connection.
+    request: WinHttpHandle,
+    _connection: WinHttpHandle,
+    status: u32,
+    redirect: Option<String>,
+}
+
+fn send_get(session: &WinHttpHandle, url: &str, github_api: bool) -> Result<Response> {
+    let (host, port, path) = parse_https_url(url)?;
+    let get = wide("GET");
+    let api_headers =
+        wide("Accept: application/vnd.github+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n");
+    let host_w = wide(&host);
+    let path_w = wide(&path);
+    let conn_raw = unsafe { WinHttpConnect(session.0, host_w.as_ptr(), port, 0) };
+    ensure!(!conn_raw.is_null(), winhttp_error("连接服务器"));
+    let connection = WinHttpHandle(conn_raw);
+
+    let req_raw = unsafe {
+        WinHttpOpenRequest(
+            connection.0,
+            get.as_ptr(),
+            path_w.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null(),
+            WINHTTP_FLAG_SECURE,
+        )
+    };
+    ensure!(!req_raw.is_null(), winhttp_error("创建请求"));
+    let req = WinHttpHandle(req_raw);
+
+    // Enforce host validation on every redirect hop manually.
+    let disable_redirects = WINHTTP_DISABLE_REDIRECTS;
+    unsafe {
+        let configured = WinHttpSetOption(
+            req.0,
+            WINHTTP_OPTION_DISABLE_FEATURE,
+            (&raw const disable_redirects).cast(),
+            size_of::<u32>() as u32,
+        );
+        ensure!(configured != 0, winhttp_error("禁用自动重定向"));
+    }
+
+    let send_api_headers = github_api && host.eq_ignore_ascii_case("api.github.com");
+    let (hdr_ptr, hdr_len) = if send_api_headers {
+        (api_headers.as_ptr(), (api_headers.len() - 1) as u32)
+    } else {
+        (std::ptr::null(), 0)
+    };
+    let sent = unsafe { WinHttpSendRequest(req.0, hdr_ptr, hdr_len, std::ptr::null(), 0, 0, 0) };
+    ensure!(sent != 0, winhttp_error("发送请求"));
+    let received = unsafe { WinHttpReceiveResponse(req.0, std::ptr::null_mut()) };
+    ensure!(received != 0, winhttp_error("等待服务器响应"));
+
+    let status = query_status_code(req.0)?;
+    let redirect = if matches!(status, 301 | 302 | 303 | 307 | 308) {
+        let location =
+            query_header_string(req.0, WINHTTP_QUERY_LOCATION).context("重定向缺少目标地址")?;
+        Some(if location.starts_with('/') {
+            format!("https://{host}{location}")
+        } else {
+            location
+        })
+    } else {
+        None
+    };
+    Ok(Response {
+        request: req,
+        _connection: connection,
+        status,
+        redirect,
+    })
+}
+
 fn http_get_stream<F>(
     initial_url: &str,
     github_api: bool,
@@ -299,69 +377,18 @@ where
 {
     let session = open_session(receive_timeout_ms)?;
     let mut current_url = initial_url.to_owned();
-    let get = wide("GET");
-    let api_headers =
-        wide("Accept: application/vnd.github+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n");
 
     for _hop in 0..=MAX_REDIRECTS {
         if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
             bail!("下载已取消");
         }
-        let (host, port, path) = parse_https_url(&current_url)?;
-        let host_w = wide(&host);
-        let path_w = wide(&path);
-        let conn_raw = unsafe { WinHttpConnect(session.0, host_w.as_ptr(), port, 0) };
-        ensure!(!conn_raw.is_null(), winhttp_error("连接服务器"));
-        let _conn = WinHttpHandle(conn_raw);
-
-        let req_raw = unsafe {
-            WinHttpOpenRequest(
-                _conn.0,
-                get.as_ptr(),
-                path_w.as_ptr(),
-                std::ptr::null(),
-                std::ptr::null(),
-                std::ptr::null(),
-                WINHTTP_FLAG_SECURE,
-            )
-        };
-        ensure!(!req_raw.is_null(), winhttp_error("创建请求"));
-        let req = WinHttpHandle(req_raw);
-
-        // Enforce host validation on every redirect hop manually.
-        let disable_redirects = WINHTTP_DISABLE_REDIRECTS;
-        unsafe {
-            let _ = WinHttpSetOption(
-                req.0,
-                WINHTTP_OPTION_DISABLE_FEATURE,
-                (&raw const disable_redirects).cast(),
-                size_of::<u32>() as u32,
-            );
-        }
-
-        let send_api_headers = github_api && host.eq_ignore_ascii_case("api.github.com");
-        let (hdr_ptr, hdr_len) = if send_api_headers {
-            (api_headers.as_ptr(), (api_headers.len() - 1) as u32)
-        } else {
-            (std::ptr::null(), 0)
-        };
-        let sent =
-            unsafe { WinHttpSendRequest(req.0, hdr_ptr, hdr_len, std::ptr::null(), 0, 0, 0) };
-        ensure!(sent != 0, winhttp_error("发送请求"));
-        let received = unsafe { WinHttpReceiveResponse(req.0, std::ptr::null_mut()) };
-        ensure!(received != 0, winhttp_error("等待服务器响应"));
-
-        let status = query_status_code(req.0)?;
-        if matches!(status, 301 | 302 | 303 | 307 | 308) {
-            let location =
-                query_header_string(req.0, WINHTTP_QUERY_LOCATION).context("重定向缺少目标地址")?;
-            current_url = if location.starts_with('/') {
-                format!("https://{host}{location}")
-            } else {
-                location
-            };
+        let response = send_get(&session, &current_url, github_api)?;
+        if let Some(location) = response.redirect {
+            current_url = location;
             continue;
         }
+        let status = response.status;
+        let req = &response.request;
         if status == 404 {
             bail!(if github_api {
                 "GitHub 仓库暂无已发布的正式版本"
@@ -548,6 +575,97 @@ impl Default for UpdateState {
     }
 }
 
+impl UpdateState {
+    fn finish_check(&mut self, result: Result<ReleaseInfo>, updates_dir: &Path) {
+        self.checked_at = Some(chrono::Utc::now().timestamp_millis());
+        let release = match result {
+            Ok(release) => release,
+            Err(e) => {
+                // A failed refresh must leave a previously found upgrade usable.
+                self.status = if self.file_path.is_some() {
+                    "downloaded"
+                } else if self.release.is_some() {
+                    "available"
+                } else {
+                    "error"
+                }
+                .into();
+                self.error = Some(e.to_string());
+                return;
+            }
+        };
+        self.error = None;
+        let newer = is_newer(&release.version, &self.current_version);
+        let path = updates_dir.join(&release.asset_name);
+        // The release-page fallback has no Content-Length for the installer.
+        let asset_size = if release.asset_size > 0 {
+            release.asset_size
+        } else {
+            self.downloaded
+        };
+        if newer
+            && self.verified
+            && self.release.as_ref().is_some_and(|previous| {
+                previous.version == release.version && previous.asset_url == release.asset_url
+            })
+            && asset_size > 0
+            && self.file_path.as_deref() == Some(path.to_string_lossy().as_ref())
+            && fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() == asset_size)
+        {
+            self.status = "downloaded".into();
+        } else {
+            self.status = if newer { "available" } else { "up_to_date" }.into();
+            self.downloaded = 0;
+            self.total = 0;
+            self.speed_bps = 0;
+            self.file_path = None;
+            self.sha256 = None;
+            self.verified = false;
+        }
+        self.release = newer.then_some(release);
+    }
+}
+
+fn latest_release() -> Result<ReleaseInfo> {
+    let body = match http_get_bytes(LATEST_API_URL, true) {
+        Ok(body) => body,
+        // Public API quotas are shared by clients behind the same proxy.
+        Err(api_error) => {
+            return latest_from_page()
+                .map_err(|page_error| anyhow!("{api_error} · 备用发布页检查失败 · {page_error}"));
+        }
+    };
+    let json: Value = serde_json::from_slice(&body).context("解析 GitHub Release 信息失败")?;
+    parse_release(&json)
+}
+
+fn latest_from_page() -> Result<ReleaseInfo> {
+    let session = open_session(15_000)?;
+    let response = send_get(&session, &format!("{RELEASES_PAGE_URL}/latest"), false)?;
+    let location = response.redirect.context("发布页缺少正式版本链接")?;
+    release_from_redirect(&location)
+}
+
+fn release_from_redirect(location: &str) -> Result<ReleaseInfo> {
+    // Accept only this repository's canonical release tag. Never follow a login
+    // redirect or use arbitrary redirect content as a download URL.
+    let tag = location
+        .strip_prefix(&format!("{RELEASES_PAGE_URL}/tag/"))
+        .context("发布页链接无效")?;
+    let v = parse_version(tag).context("发布页版本号无效")?;
+    ensure!(
+        tag == format!("v{}.{}.{}", v.major, v.minor, v.patch),
+        "发布页缺少正式版本号"
+    );
+    let mut release = parse_release(&serde_json::json!({"tag_name":tag, "html_url":location}))?;
+    // The release workflow publishes these exact filenames for every vX.Y.Z.
+    let base = format!("{RELEASES_PAGE_URL}/download/{tag}");
+    release.asset_name = format!("FlowLens-Setup-{}-x64.exe", release.version);
+    release.asset_url = format!("{base}/{}", release.asset_name);
+    release.checksums_url = Some(format!("{base}/SHA256SUMS.txt"));
+    Ok(release)
+}
+
 fn parse_release(json: &Value) -> Result<ReleaseInfo> {
     let tag = json["tag_name"]
         .as_str()
@@ -559,9 +677,10 @@ fn parse_release(json: &Value) -> Result<ReleaseInfo> {
         .or_else(|| tag.strip_prefix('V'))
         .unwrap_or(&tag)
         .to_owned();
+    let parsed = parse_version(&tag).with_context(|| format!("无法解析远端版本号: {tag}"))?;
     ensure!(
-        parse_version(&version).is_some(),
-        "无法解析远端版本号: {tag}"
+        json["draft"] != true && json["prerelease"] != true && !parsed.prerelease,
+        "GitHub 返回的版本尚未正式发布"
     );
 
     let name = json["name"]
@@ -638,16 +757,68 @@ fn parse_release(json: &Value) -> Result<ReleaseInfo> {
     })
 }
 
+/// Driven by the desktop event loop, including when WebView timers are throttled.
+#[derive(Default)]
+pub struct UpdateSchedule {
+    next: Option<Instant>,
+    checked_at: Option<i64>,
+    announced: Option<String>,
+}
+
+impl UpdateSchedule {
+    pub fn set_enabled(&mut self, enabled: bool, now: Instant) {
+        if enabled != self.next.is_some() {
+            self.next = enabled.then_some(now);
+        }
+    }
+
+    pub fn deadline(&self) -> Option<Instant> {
+        self.next
+    }
+
+    pub fn take_due(&mut self, now: Instant) -> bool {
+        if self.next.is_some_and(|due| now >= due) {
+            self.next = Some(now + CHECK_INTERVAL);
+            return true;
+        }
+        false
+    }
+
+    pub fn observe(&mut self, state: &UpdateState, now: Instant) -> bool {
+        // Replayed state, download progress and cancellation share the last check timestamp.
+        if state.checked_at == self.checked_at {
+            return false;
+        }
+        self.checked_at = state.checked_at;
+        if self.next.is_none() {
+            return false;
+        }
+        if state.error.is_some() {
+            self.next = Some(now + RETRY_INTERVAL);
+            return false;
+        }
+        self.next = Some(now + CHECK_INTERVAL);
+        if state.status == "available"
+            && let Some(release) = &state.release
+            && self.announced.as_ref() != Some(&release.version)
+        {
+            self.announced = Some(release.version.clone());
+            return true;
+        }
+        false
+    }
+}
+
 pub struct UpdateManager {
     updates_dir: PathBuf,
     state: Arc<Mutex<UpdateState>>,
     busy: Arc<AtomicBool>,
     cancel: Arc<AtomicBool>,
-    emit: Arc<dyn Fn(String) + Send + Sync>,
+    emit: Arc<dyn Fn(UpdateState) + Send + Sync>,
 }
 
 impl UpdateManager {
-    pub fn new(root_dir: &Path, emit: Arc<dyn Fn(String) + Send + Sync>) -> Self {
+    pub fn new(root_dir: &Path, emit: Arc<dyn Fn(UpdateState) + Send + Sync>) -> Self {
         Self {
             updates_dir: root_dir.join("Updates"),
             state: Arc::new(Mutex::new(UpdateState::default())),
@@ -657,15 +828,9 @@ impl UpdateManager {
         }
     }
 
-    fn push(&self, snapshot: &UpdateState) {
-        if let Ok(json) = serde_json::to_string(snapshot) {
-            (self.emit)(format!("window.updateState&&window.updateState({json})"));
-        }
-    }
-
     pub fn emit_current(&self) {
         if let Ok(guard) = self.state.lock() {
-            self.push(&guard);
+            (self.emit)(guard.clone());
         }
     }
 
@@ -683,76 +848,39 @@ impl UpdateManager {
         let emit = Arc::clone(&self.emit);
         let updates_dir = self.updates_dir.clone();
 
-        {
-            if let Ok(mut guard) = state.lock() {
-                guard.status = "checking".into();
-                guard.error = None;
-                if let Ok(json) = serde_json::to_string(&*guard) {
-                    emit(format!("window.updateState&&window.updateState({json})"));
-                }
-            }
+        if let Ok(mut guard) = state.lock() {
+            guard.status = "checking".into();
+            guard.error = None;
+            emit(guard.clone());
         }
 
-        thread::Builder::new()
+        let worker = thread::Builder::new()
             .name("update-check".into())
             .spawn(move || {
-                let result = (|| -> Result<ReleaseInfo> {
-                    let body = http_get_bytes(LATEST_API_URL, true)?;
-                    let json: Value =
-                        serde_json::from_slice(&body).context("解析 GitHub Release 信息失败")?;
-                    parse_release(&json)
-                })();
-                let now_ms = chrono::Utc::now().timestamp_millis();
+                let result = latest_release();
                 if let Ok(mut guard) = state.lock() {
-                    guard.checked_at = Some(now_ms);
-                    match result {
-                        Ok(release) => {
-                            let newer = is_newer(&release.version, &guard.current_version);
-                            let existing = (!release.asset_name.is_empty())
-                                .then(|| updates_dir.join(&release.asset_name))
-                                .filter(|p| {
-                                    p.is_file()
-                                        && release.asset_size > 0
-                                        && fs::metadata(p)
-                                            .is_ok_and(|m| m.len() == release.asset_size)
-                                });
-                            guard.release = Some(release);
-                            guard.error = None;
-                            guard.downloaded = 0;
-                            guard.total = 0;
-                            guard.speed_bps = 0;
-                            if newer {
-                                if let Some(path) = existing
-                                    && guard.file_path.as_deref()
-                                        == Some(path.to_string_lossy().as_ref())
-                                    && guard.verified
-                                {
-                                    guard.status = "downloaded".into();
-                                } else {
-                                    guard.status = "available".into();
-                                    guard.file_path = None;
-                                    guard.sha256 = None;
-                                    guard.verified = false;
-                                }
-                            } else {
-                                guard.status = "up_to_date".into();
-                                guard.file_path = None;
-                                guard.sha256 = None;
-                                guard.verified = false;
-                            }
-                        }
-                        Err(e) => {
-                            guard.status = "error".into();
-                            guard.error = Some(e.to_string());
-                        }
-                    }
-                    if let Ok(json) = serde_json::to_string(&*guard) {
-                        emit(format!("window.updateState&&window.updateState({json})"));
-                    }
+                    guard.finish_check(result, &updates_dir);
+                    emit(guard.clone());
                 }
                 busy.store(false, Ordering::SeqCst);
-            })
-            .ok();
+            });
+        if let Err(err) = worker {
+            self.worker_error(err);
+        }
+    }
+
+    fn worker_error(&self, err: std::io::Error) {
+        self.busy.store(false, Ordering::SeqCst);
+        if let Ok(mut state) = self.state.lock() {
+            let message = format!("启动更新任务失败 · {err}");
+            if state.status == "checking" {
+                state.finish_check(Err(anyhow!(message)), &self.updates_dir);
+            } else {
+                state.status = "error".into();
+                state.error = Some(message);
+            }
+            (self.emit)(state.clone());
+        }
     }
 
     pub fn download(&self) -> Result<()> {
@@ -787,21 +915,22 @@ impl UpdateManager {
             guard.file_path = None;
             guard.sha256 = None;
             guard.verified = false;
-            if let Ok(json) = serde_json::to_string(&*guard) {
-                emit(format!("window.updateState&&window.updateState({json})"));
-            }
+            emit(guard.clone());
         }
 
-        thread::Builder::new()
+        let worker = thread::Builder::new()
             .name("update-download".into())
             .spawn(move || {
                 let outcome = (|| -> Result<(PathBuf, String, bool)> {
                     fs::create_dir_all(&updates_dir).context("创建更新下载目录失败")?;
                     let expected_sha = if let Some(url) = &release.checksums_url {
-                        http_get_bytes(url, false)
-                            .ok()
-                            .and_then(|bytes| String::from_utf8(bytes).ok())
-                            .and_then(|text| parse_sha256sums(&text, &release.asset_name))
+                        let sums = http_get_bytes(url, false)
+                            .context("获取安装包校验清单失败，请重试或前往 GitHub 发布页")?;
+                        let text = std::str::from_utf8(&sums).context("安装包校验清单无效")?;
+                        Some(
+                            parse_sha256sums(text, &release.asset_name)
+                                .context("校验清单缺少该安装包")?,
+                        )
                     } else {
                         None
                     };
@@ -842,11 +971,7 @@ impl UpdateManager {
                                     guard.downloaded = downloaded;
                                     guard.total = total;
                                     guard.speed_bps = speed;
-                                    if let Ok(json) = serde_json::to_string(&*guard) {
-                                        emit(format!(
-                                            "window.updateState&&window.updateState({json})"
-                                        ));
-                                    }
+                                    emit(guard.clone());
                                 }
                             }
                             Ok(())
@@ -898,13 +1023,13 @@ impl UpdateManager {
                             guard.error = (!cancelled).then(|| err.to_string());
                         }
                     }
-                    if let Ok(json) = serde_json::to_string(&*guard) {
-                        emit(format!("window.updateState&&window.updateState({json})"));
-                    }
+                    emit(guard.clone());
                 }
                 busy.store(false, Ordering::SeqCst);
-            })
-            .ok();
+            });
+        if let Err(err) = worker {
+            self.worker_error(err);
+        }
         Ok(())
     }
 
@@ -997,6 +1122,176 @@ impl UpdateManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn automatic_checks_run_on_enable_daily_and_retry_after_failure() {
+        let mut schedule = UpdateSchedule::default();
+        let now = Instant::now();
+        assert!(!schedule.take_due(now));
+        schedule.set_enabled(true, now);
+        assert!(schedule.take_due(now));
+        schedule.set_enabled(true, now);
+        assert!(!schedule.take_due(now));
+        let mut state = UpdateState {
+            status: "error".into(),
+            checked_at: Some(1),
+            error: Some("offline".into()),
+            ..UpdateState::default()
+        };
+        assert!(!schedule.observe(&state, now));
+        assert!(!schedule.take_due(now + Duration::from_secs(3599)));
+        let retry = now + Duration::from_secs(3600);
+        assert!(schedule.take_due(retry));
+        state.status = "up_to_date".into();
+        state.checked_at = Some(2);
+        state.error = None;
+        assert!(!schedule.observe(&state, retry));
+        assert!(!schedule.take_due(retry + Duration::from_secs(86_399)));
+        assert!(schedule.take_due(retry + Duration::from_secs(86_400)));
+        schedule.set_enabled(false, now);
+        assert_eq!(schedule.deadline(), None);
+    }
+
+    #[test]
+    fn only_new_stable_releases_prompt_once_and_obey_opt_out() {
+        let now = Instant::now();
+        let mut schedule = UpdateSchedule::default();
+        schedule.set_enabled(true, now);
+        let mut state = UpdateState {
+            current_version: "1.9.0".into(),
+            ..UpdateState::default()
+        };
+        for (id, tag, expected) in [
+            (1, "v1.8.0", false),
+            (2, "v1.9.0", false),
+            (3, "v1.10.0", true),
+            (4, "v1.10.0", false),
+            (5, "v2.0.0", true),
+        ] {
+            state.finish_check(
+                parse_release(&serde_json::json!({"tag_name":tag})),
+                Path::new(""),
+            );
+            state.checked_at = Some(id);
+            assert_eq!(state.release.is_some(), id >= 3);
+            assert_eq!(schedule.observe(&state, now), expected);
+            assert!(!schedule.observe(&state, now));
+        }
+        let deadline = schedule.deadline();
+        state.status = "error".into();
+        state.error = Some("download failed".into());
+        assert!(!schedule.observe(&state, now));
+        assert_eq!(schedule.deadline(), deadline);
+        state.finish_check(Err(anyhow!("offline")), Path::new(""));
+        assert_eq!(state.status, "available");
+        assert_eq!(state.release.as_ref().unwrap().version, "2.0.0");
+        assert!(!schedule.observe(&state, now));
+        schedule.set_enabled(false, now);
+        state.finish_check(
+            parse_release(&serde_json::json!({"tag_name":"v3.0.0"})),
+            Path::new(""),
+        );
+        state.checked_at = Some(6);
+        assert!(!schedule.observe(&state, now));
+        assert_eq!(schedule.deadline(), None);
+    }
+
+    #[test]
+    fn draft_and_preview_builds_are_ignored() {
+        for metadata in [
+            serde_json::json!({"tag_name":"v2.0.0","draft":true}),
+            serde_json::json!({"tag_name":"v2.0.0","prerelease":true}),
+            serde_json::json!({"tag_name":"v2.0.0-rc.1"}),
+            serde_json::json!({"tag_name":"nightly"}),
+        ] {
+            assert!(parse_release(&metadata).is_err());
+        }
+    }
+
+    #[test]
+    fn rechecking_preserves_a_verified_download_until_a_new_release_arrives() -> Result<()> {
+        // Use the existing test executable as a read-only stand-in for a local file.
+        let file = std::env::current_exe()?;
+        let dir = file.parent().unwrap();
+        let mut release =
+            release_from_redirect("https://github.com/Sa11os/FlowLens/releases/tag/v1.2.3")?;
+        release.asset_name = file.file_name().unwrap().to_string_lossy().into_owned();
+        let mut state = UpdateState {
+            current_version: "1.0.0".into(),
+            status: "checking".into(),
+            release: Some(release.clone()),
+            downloaded: fs::metadata(&file)?.len(),
+            file_path: Some(file.to_string_lossy().into_owned()),
+            verified: true,
+            ..UpdateState::default()
+        };
+        state.finish_check(Ok(release), dir);
+        assert_eq!(state.status, "downloaded");
+        state.finish_check(Err(anyhow!("offline")), dir);
+        assert_eq!(state.status, "downloaded");
+        assert!(state.verified);
+        let next = release_from_redirect("https://github.com/Sa11os/FlowLens/releases/tag/v1.2.4")?;
+        state.finish_check(Ok(next), dir);
+        assert_eq!(state.status, "available");
+        assert!(state.file_path.is_none() && !state.verified);
+        Ok(())
+    }
+
+    #[test]
+    fn fallback_accepts_only_official_stable_release_redirects() {
+        let release =
+            release_from_redirect("https://github.com/Sa11os/FlowLens/releases/tag/v1.2.3")
+                .unwrap();
+        assert_eq!(release.version, "1.2.3");
+        assert_eq!(
+            release.asset_url,
+            "https://github.com/Sa11os/FlowLens/releases/download/v1.2.3/FlowLens-Setup-1.2.3-x64.exe"
+        );
+        assert_eq!(
+            release.checksums_url.as_deref(),
+            Some("https://github.com/Sa11os/FlowLens/releases/download/v1.2.3/SHA256SUMS.txt")
+        );
+        for location in [
+            "https://github.com/another/FlowLens/releases/tag/v1.2.3",
+            "https://github.com/login",
+            "https://github.com/Sa11os/FlowLens/releases/tag/v2.0.0-rc.1",
+            "https://github.com/Sa11os/FlowLens/releases/tag/v2.0.0+../../file",
+        ] {
+            assert!(release_from_redirect(location).is_err());
+        }
+    }
+
+    #[test]
+    #[ignore = "reads live GitHub Releases metadata"]
+    fn live_release_check() -> Result<()> {
+        // Simulate an older client in memory. Only request release metadata.
+        let (tx, rx) = std::sync::mpsc::channel();
+        let manager = UpdateManager::new(
+            Path::new(""),
+            Arc::new(move |state| {
+                let _ = tx.send(state);
+            }),
+        );
+        manager.state.lock().unwrap().current_version = "0.0.0".into();
+        let mut schedule = UpdateSchedule::default();
+        let now = Instant::now();
+        schedule.set_enabled(true, now);
+        assert!(schedule.take_due(now));
+        manager.check();
+        let start = rx.recv_timeout(Duration::from_secs(1))?;
+        assert_eq!(start.status, "checking");
+        assert!(!schedule.observe(&start, now));
+        let result = rx.recv_timeout(Duration::from_secs(90))?;
+        if let Some(error) = &result.error {
+            bail!("{error}");
+        }
+        assert_eq!(result.status, "available");
+        assert!(schedule.observe(&result, Instant::now()));
+        assert!(!schedule.observe(&result, Instant::now()));
+        let release = result.release.unwrap();
+        println!("FlowLens {} | {}", release.tag, release.asset_name);
+        Ok(())
+    }
 
     #[test]
     fn semver_comparison_handles_v_prefix_and_prerelease() {

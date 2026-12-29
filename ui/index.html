@@ -43,6 +43,13 @@
     </div>
   </div>
 </header>
+<div id="updateNotice" class="update-notice" hidden>
+  <i data-i="refresh" aria-hidden="true"></i>
+  <strong id="updateNoticeText" role="status"></strong>
+  <span id="updateNoticeCurrent" class="muted"></span>
+  <button id="viewUpdate" class="primary" data-i18n="upd_view">查看更新</button>
+  <button id="dismissUpdate" data-i18n="upd_later">稍后</button>
+</div>
 <div class="workspace">
 <main class="shell">
   <div class="warning" id="offline" hidden>
@@ -524,16 +531,16 @@
         </div>
 
         <div class="pref-group" id="sec-update" hidden>
-          <h2 class="pref-group-title" data-i18n="pref_update">软件更新</h2>
+          <h2 class="pref-group-title" id="updateTitle" tabindex="-1" data-i18n="pref_update">软件更新</h2>
           <div class="setting-row">
-            <div class="setting-info"><strong data-i18n="lbl_auto_update">启动时自动检查更新</strong><small data-i18n="desc_auto_update">仅在启用后查询 GitHub Releases 最新版本号，不会自动下载或安装</small></div>
-            <input type="checkbox" id="autoUpdate">
+            <label class="setting-info" for="autoUpdate"><strong data-i18n="lbl_auto_update">自动检查更新</strong><small id="autoUpdateDescription" data-i18n="desc_auto_update">启动时和运行期间每 24 小时检查 GitHub 最新正式版。下载和安装均由你确认。</small></label>
+            <input type="checkbox" id="autoUpdate" aria-describedby="autoUpdateDescription" checked>
           </div>
           <article id="updateCard">
             <div class="heading">
               <div class="perf-title-group">
                 <h2 data-i18n="upd_title">GitHub 版本检查与下载</h2>
-                <span id="updateCurrentVer" class="pill accent-pill mono">v0.8.0</span>
+                <span id="updateCurrentVer" class="pill accent-pill mono">—</span>
                 <span id="updateBadge" class="pill" hidden></span>
               </div>
               <div class="controls">
@@ -569,7 +576,7 @@
 
 <footer class="statusbar" aria-label="状态栏">
   <div class="status-left">
-    <button id="sbVersion" class="sb-ver mono" data-i18n-title="upd_sb_title" title="点击检查更新"><span id="sbVersionText">v0.7.1</span><b id="sbUpdateDot" class="sb-ver-dot" hidden></b></button>
+    <button id="sbVersion" class="sb-ver mono" data-i18n-title="upd_sb_title" title="点击检查更新"><span id="sbVersionText">—</span><b id="sbUpdateDot" class="sb-ver-dot" hidden></b></button>
     <span class="sep"></span>
     <span id="sbApps">应用 0</span>
     <span id="sbHosts">远端 IP 0</span>

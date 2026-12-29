@@ -101,6 +101,35 @@
     check($('aiCard')&&$('aiUrl')&&$('aiModel')&&$('aiKey')&&$('aiSave'),'ai settings section');
     check($('archiveCard')&&$('archiveEnabled')&&$('saveArchive'),'archive section');
     click('[data-view="live"]');
+    // Exercise release notifications without contacting GitHub or handling an installer.
+    const initialUpdate=updateInfo;
+    check(initialUpdate.status==='idle'&&$('updateNotice').hidden,'isolated update defaults');
+    check($('autoUpdate').checked===!window.expectReopen,'automatic update preference persisted');
+    if(window.expectReopen)click('#autoUpdate');
+    check($('sbVersionText').textContent==='v'+initialUpdate.current_version,'desktop version');
+    const available={...initialUpdate,status:'available',release:{version:'99.1.0',notes:'Test <b>notes</b>',asset_url:'test'}};
+    window.updateState(available,true);
+    check(!$('updateNotice').hidden&&$('updateNoticeText').textContent.includes('99.1.0')&&!$('sbUpdateDot').hidden,'update notice');
+    fits();
+    click('#dismissUpdate');
+    window.updateState(available,false);
+    check($('updateNotice').hidden&&!$('updateNavBadge').hidden,'dismissed notice retains update badge');
+    click('#sbVersion');
+    check(view==='prefs'&&!$('sec-update').hidden&&!$('downloadUpdate').hidden,'status bar update access');
+    check($('updateNotes').textContent===available.release.notes&&!$('updateNotes').children.length,'release notes as plain text');
+    click('[data-view="live"]');
+    window.updateState({...available,release:{version:'99.2.0'}},true);
+    check(!$('updateNotice').hidden&&$('updateNoticeText').textContent.includes('99.2.0'),'next release notice');
+    click('#viewUpdate');
+    check(view==='prefs'&&!$('sec-update').hidden&&$('updateNotice').hidden&&$('downloadUpdate').hidden,'view release without installer');
+    click('[data-view="live"]');
+    window.updateState({...initialUpdate,status:'up_to_date'},false);
+    check($('updateNotice').hidden&&$('updateNavBadge').hidden&&$('sbUpdateDot').hidden,'no update');
+    window.updateState(initialUpdate);
+    click('#autoUpdate');
+    window.updateState(available,true);
+    check($('updateNotice').hidden,'disabled update notification');
+    window.updateState(initialUpdate);
     post('check:ok '+JSON.stringify({links:data.links.length,physical:data.links.filter(l=>l.physical).length,
       traffic:total(data.session)>0,etw:!data.app_error,apps:data.apps.length,activeTcp:tcpCount,awayMs:data.away?data.away.to-data.away.from:0,
       profiles:data.profiles.length,firewall:data.profile_error,ruleRead:data.rule_error,tcp:data.tcp_error,

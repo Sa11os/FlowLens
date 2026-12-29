@@ -45,6 +45,8 @@ enum Message {
     Ipc(String),
     Frame(String),
     Script(String),
+    Preferences(client::Preferences),
+    Update(Box<update::UpdateState>),
     Tray(tray::TrayAction),
 }
 
@@ -307,7 +309,8 @@ fn window_with_startup(
         .build(&window)
         .context("WebView2 初始化失败，请检查 WebView2 Runtime")?;
 
-    let mut close_to_tray = !smoke && client::close_to_tray(&dir);
+    let mut prefs = client::Preferences::load(&dir);
+    let mut schedule = update::UpdateSchedule::default();
     let _tray = if !smoke {
         let tray_proxy = events.create_proxy();
         tray::TrayIcon::spawn(move |action| {
@@ -317,7 +320,7 @@ fn window_with_startup(
         None
     };
 
-    if silent && !smoke && !close_to_tray {
+    if silent && !smoke && !prefs.close_to_tray {
         // Visible on the taskbar but do not activate the desktop or hide it
         // from its owner. Clicking the icon restores the normal window.
         use windows_sys::Win32::UI::WindowsAndMessaging::{SW_SHOWMINNOACTIVE, ShowWindow};
@@ -330,8 +333,8 @@ fn window_with_startup(
         let update_proxy = events.create_proxy();
         update::UpdateManager::new(
             &dir,
-            std::sync::Arc::new(move |script| {
-                let _ = update_proxy.send_event(Message::Script(script));
+            std::sync::Arc::new(move |state| {
+                let _ = update_proxy.send_event(Message::Update(Box::new(state)));
             }),
         )
     };
@@ -361,10 +364,11 @@ fn window_with_startup(
     let geo_pick_proxy_base = events.create_proxy();
     let geo_client = std::sync::Arc::clone(&geoip);
     let proxy = events.create_proxy();
+    let client_prefs = prefs.clone();
     let worker = std::thread::Builder::new()
         .name("desktop-client".into())
         .spawn(move || {
-            client::run(dir, endpoint, geo_client, rx, move |event| {
+            client::run(dir, endpoint, geo_client, client_prefs, rx, move |event| {
                 proxy.send_event(event).is_ok()
             })
         })?;
@@ -398,7 +402,7 @@ fn window_with_startup(
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
-                if !smoke && close_to_tray && _tray.is_some() {
+                if !smoke && prefs.close_to_tray && _tray.is_some() {
                     window.set_visible(false);
                     let _ = tx.try_send(Command::Ui("details:off".into()));
                 } else {
@@ -406,7 +410,7 @@ fn window_with_startup(
                 }
             }
             Event::UserEvent(Message::Tray(action)) => match action {
-                tray::TrayAction::Show => {
+                tray::TrayAction::Show | tray::TrayAction::ShowUpdate => {
                     window.set_visible(true);
                     window.set_minimized(false);
                     use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -418,6 +422,9 @@ fn window_with_startup(
                             ShowWindow(hwnd, SW_RESTORE);
                         }
                         SetForegroundWindow(hwnd);
+                    }
+                    if matches!(action, tray::TrayAction::ShowUpdate) {
+                        let _ = web.evaluate_script("showUpdates()");
                     }
                 }
                 tray::TrayAction::Quit => *control = ControlFlow::Exit,
@@ -432,6 +439,8 @@ fn window_with_startup(
                             let _ = web.evaluate_script("go('apps')");
                         }
                         ready = true;
+                        let _ = web.evaluate_script(&prefs.load_script());
+                        schedule.set_enabled(!smoke && prefs.auto_update, Instant::now());
                         updater.emit_current();
                         geoip.emit_status();
                         ai.emit_config();
@@ -582,7 +591,7 @@ fn window_with_startup(
                         Ok(())
                     }
                     "win:close" => {
-                        if !smoke && close_to_tray && _tray.is_some() {
+                        if !smoke && prefs.close_to_tray && _tray.is_some() {
                             window.set_visible(false);
                             let _ = tx.try_send(Command::Ui("details:off".into()));
                         } else {
@@ -647,19 +656,34 @@ fn window_with_startup(
                                 .iter()
                                 .any(|p| s.starts_with(p)))) =>
                     {
-                        if let Some(raw) = s.strip_prefix("prefs:")
-                            && let Ok(v) = serde_json::from_str::<serde_json::Value>(raw)
-                            && let Some(flag) = v["close_to_tray"].as_bool()
-                        {
-                            close_to_tray = flag;
-                        }
-                        tx.try_send(Command::Ui(msg))
-                            .map_err(|_| "操作队列已满，请稍后重试".into())
+                        let saving_prefs = s.starts_with("prefs:");
+                        tx.try_send(Command::Ui(msg)).map_err(|_| {
+                            if saving_prefs {
+                                let _ = web.evaluate_script(&prefs.load_script());
+                            }
+                            "操作队列已满，请稍后重试".into()
+                        })
                     }
                     _ => Ok(()),
                 };
                 if let Err(e) = result {
                     let _ = web.evaluate_script(&format!("toast({})", serde_json::json!(e)));
+                }
+            }
+            Event::UserEvent(Message::Preferences(saved)) if ready => {
+                prefs = saved;
+                schedule.set_enabled(!smoke && prefs.auto_update, Instant::now());
+            }
+            Event::UserEvent(Message::Update(state)) if ready => {
+                let announce = schedule.observe(&state, Instant::now());
+                if announce
+                    && (!window.is_visible() || window.is_minimized())
+                    && let (Some(tray), Some(release)) = (&_tray, &state.release)
+                {
+                    tray.notify_update(&release.version);
+                }
+                if let Ok(json) = serde_json::to_string(&state) {
+                    let _ = web.evaluate_script(&format!("window.updateState({json},{announce})"));
                 }
             }
             Event::UserEvent(Message::Script(script)) if ready => {
@@ -681,6 +705,14 @@ fn window_with_startup(
                 }
             }
             _ => (),
+        }
+        if matches!(*control, ControlFlow::Wait) {
+            if schedule.take_due(Instant::now()) {
+                updater.check();
+            }
+            if let Some(next) = schedule.deadline() {
+                *control = ControlFlow::WaitUntil(next);
+            }
         }
     });
     // Only stop this client's polling. The server belongs to SCM or --background.

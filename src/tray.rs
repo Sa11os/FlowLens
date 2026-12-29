@@ -19,8 +19,9 @@ use windows_sys::{
         },
         UI::{
             Shell::{
-                NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
-                Shell_NotifyIconW,
+                NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIIF_NOSOUND,
+                NIIF_RESPECT_QUIET_TIME, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIN_BALLOONUSERCLICK,
+                NOTIFYICONDATAW, Shell_NotifyIconW,
             },
             WindowsAndMessaging::{
                 AppendMenuW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
@@ -45,6 +46,7 @@ const ID_QUIT: u32 = 1002;
 #[derive(Debug, Clone, Copy)]
 pub enum TrayAction {
     Show,
+    ShowUpdate,
     Quit,
 }
 
@@ -84,6 +86,17 @@ impl TrayIcon {
             unsafe {
                 PostMessageW(self.hwnd as HWND, WM_TRAY_LANG, 0, 0);
             }
+        }
+    }
+
+    pub fn notify_update(&self, version: &str) {
+        let data = update_notification(
+            self.hwnd as HWND,
+            self.english.load(Ordering::Relaxed),
+            version,
+        );
+        unsafe {
+            Shell_NotifyIconW(NIM_MODIFY, &data);
         }
     }
 }
@@ -161,23 +174,63 @@ fn create_tray_hicon() -> HICON {
     }
 }
 
+fn tray_identity(hwnd: HWND) -> NOTIFYICONDATAW {
+    NOTIFYICONDATAW {
+        cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: hwnd,
+        uID: 1,
+        ..Default::default()
+    }
+}
+
+fn wide_field<const N: usize>(text: &str) -> [u16; N] {
+    let mut field = [0; N];
+    let mut offset = 0;
+    for ch in text.chars() {
+        if offset + ch.len_utf16() >= N {
+            break;
+        }
+        offset += ch.encode_utf16(&mut field[offset..]).len();
+    }
+    field
+}
+
 fn notify_data(hwnd: HWND, icon: HICON, english: bool) -> NOTIFYICONDATAW {
-    let mut data: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
-    data.cbSize = size_of::<NOTIFYICONDATAW>() as u32;
-    data.hWnd = hwnd;
-    data.uID = 1;
-    data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
-    data.uCallbackMessage = WM_TRAY;
-    data.hIcon = icon;
     let label = if english {
         "FlowLens - Local Network Monitor"
     } else {
         "FlowLens - 本地网络流量监控"
     };
-    let tip: Vec<u16> = label.encode_utf16().collect();
-    let len = tip.len().min(data.szTip.len() - 1);
-    data.szTip[..len].copy_from_slice(&tip[..len]);
-    data
+    NOTIFYICONDATAW {
+        uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP,
+        uCallbackMessage: WM_TRAY,
+        hIcon: icon,
+        szTip: wide_field(label),
+        ..tray_identity(hwnd)
+    }
+}
+
+fn update_notification(hwnd: HWND, english: bool, version: &str) -> NOTIFYICONDATAW {
+    let (title, body) = if english {
+        (
+            "FlowLens update available",
+            format!(
+                "Version {version} has been released. Click for release notes and download options."
+            ),
+        )
+    } else {
+        (
+            "FlowLens 发现新版本",
+            format!("v{version} 已发布，点击查看更新说明和下载选项。"),
+        )
+    };
+    NOTIFYICONDATAW {
+        uFlags: NIF_INFO,
+        dwInfoFlags: NIIF_INFO | NIIF_NOSOUND | NIIF_RESPECT_QUIET_TIME,
+        szInfoTitle: wide_field(title),
+        szInfo: wide_field(&body),
+        ..tray_identity(hwnd)
+    }
 }
 
 fn show_context_menu(hwnd: HWND, ctx: &TrayContext) {
@@ -245,6 +298,7 @@ unsafe extern "system" fn wnd_proc(
             let event = (lparam as u32) & 0xFFFF;
             match event {
                 WM_LBUTTONUP | WM_LBUTTONDBLCLK => (ctx.emit)(TrayAction::Show),
+                NIN_BALLOONUSERCLICK => (ctx.emit)(TrayAction::ShowUpdate),
                 WM_RBUTTONUP | WM_CONTEXTMENU => show_context_menu(hwnd, ctx),
                 _ => {}
             }
@@ -346,5 +400,32 @@ fn run_tray(
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn update_notification_uses_existing_icon_and_localized_text() {
+        let tray = notify_data(null_mut(), null_mut(), false);
+        for (english, title) in [(false, "发现新版本"), (true, "update available")] {
+            let data = update_notification(tray.hWnd, english, "1.2.3");
+            assert_eq!(data.uID, tray.uID);
+            assert_eq!(data.uFlags, NIF_INFO);
+            assert!(
+                String::from_utf16(&data.szInfoTitle)
+                    .unwrap()
+                    .contains(title)
+            );
+            assert!(String::from_utf16(&data.szInfo).unwrap().contains("1.2.3"));
+        }
+    }
+
+    #[test]
+    fn wide_field_keeps_terminator_and_complete_characters() {
+        assert_eq!(wide_field::<4>("abcd"), [97, 98, 99, 0]);
+        assert_eq!(wide_field::<4>("ab🚀"), [97, 98, 0, 0]);
     }
 }

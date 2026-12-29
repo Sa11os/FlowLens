@@ -104,19 +104,40 @@ impl Endpoint {
     }
 }
 
-#[derive(Default, Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(default)]
-struct Preferences {
+pub struct Preferences {
     bits: bool,
     theme: String,
     lang: String,
     read: i64,
-    close_to_tray: bool,
-    auto_update: bool,
+    pub close_to_tray: bool,
+    pub auto_update: bool,
 }
 
-pub fn close_to_tray(root: &std::path::Path) -> bool {
-    monitor::read::<Preferences>(&root.join("preferences.json")).is_some_and(|p| p.close_to_tray)
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            bits: false,
+            theme: String::new(),
+            lang: String::new(),
+            read: 0,
+            close_to_tray: false,
+            auto_update: true,
+        }
+    }
+}
+
+impl Preferences {
+    pub fn load(root: &std::path::Path) -> Self {
+        monitor::read(&root.join("preferences.json"))
+            .or_else(|| monitor::read(&root.join("settings.json")))
+            .unwrap_or_default()
+    }
+
+    pub fn load_script(&self) -> String {
+        format!("window.loadPreferences({})", json!(self))
+    }
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -289,11 +310,13 @@ struct Desktop {
     last_saved: Instant,
 }
 impl Desktop {
-    fn new(root: PathBuf, endpoint: Endpoint, geoip: Arc<crate::geoip::GeoIpManager>) -> Self {
+    fn new(
+        root: PathBuf,
+        endpoint: Endpoint,
+        geoip: Arc<crate::geoip::GeoIpManager>,
+        prefs: Preferences,
+    ) -> Self {
         let bookmark = root.join(format!("last-{}.json", endpoint.mode()));
-        let prefs = monitor::read(&root.join("preferences.json"))
-            .or_else(|| monitor::read(&root.join("settings.json")))
-            .unwrap_or_default();
         let mut previous = monitor::read(&bookmark).unwrap_or_default();
         // A second simultaneous viewer joins the live session. It must not
         // describe the time the first viewer was open as time away.
@@ -361,7 +384,6 @@ impl Desktop {
         }
         self.geo.update(&mut v);
         v["settings"]["bits"] = json!(self.prefs.bits);
-        v["prefs"] = json!(self.prefs);
         v["away"] = self.away.clone();
         v["mode"] = json!(self.endpoint.mode());
         v["version"] = json!(env!("CARGO_PKG_VERSION"));
@@ -483,6 +505,7 @@ pub fn run(
     root: PathBuf,
     endpoint: Endpoint,
     geoip: Arc<crate::geoip::GeoIpManager>,
+    prefs: Preferences,
     rx: Receiver<Command>,
     emit: impl Fn(crate::Message) -> bool + Send + Clone + 'static,
 ) {
@@ -503,7 +526,7 @@ pub fn run(
             }
         }
     });
-    let mut client = Desktop::new(root, endpoint, geoip);
+    let mut client = Desktop::new(root, endpoint, geoip, prefs);
     let mut next = Instant::now() + Duration::from_secs(45);
     loop {
         match rx.recv_timeout(next.saturating_duration_since(Instant::now())) {
@@ -538,6 +561,11 @@ pub fn run(
                             emit(crate::Message::Script(format!("toast({})", json!(message))));
                         }
                         if s.starts_with("prefs:") {
+                            if message.is_empty() {
+                                emit(crate::Message::Preferences(client.prefs.clone()));
+                            } else {
+                                emit(crate::Message::Script(client.prefs.load_script()));
+                            }
                             continue;
                         }
                     }
@@ -562,6 +590,20 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn automatic_updates_default_on_and_respect_saved_opt_out() {
+        assert!(Preferences::default().auto_update);
+        let legacy: Preferences = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        assert!(legacy.auto_update);
+        let saved: Preferences = serde_json::from_str(r#"{"auto_update":false}"#).unwrap();
+        assert!(!saved.auto_update);
+        assert!(
+            !serde_json::from_value::<Preferences>(json!(saved))
+                .unwrap()
+                .auto_update
+        );
+    }
 
     /// Read-only installation check. Use the desktop transport and its normal
     /// identity checks. Keep names, addresses and live traffic out of the log.

@@ -117,7 +117,10 @@ function go(next){
     if(typeof loadMapHistory==='function'&&typeof mapPeriod!=='undefined'&&mapPeriod!=='live')loadMapHistory();
     if(typeof renderMap==='function')renderMap();
   }
-  if(view==='prefs'){post('startup:get');post('geoip:status');post('ai:config');}
+  if(view==='prefs'){
+    if(prefSec==='sec-update')$('updateNotice').hidden=true;
+    post('startup:get');post('geoip:status');post('ai:config');
+  }
   if(view==='live'){loadRank();loadHome();}
   document.querySelector('.workspace')?.scrollTo(0,0);
   render();
@@ -415,7 +418,6 @@ function renderVitals(){
 }
 function renderStatusBar(){
   if(!$('sbVersion'))return;
-  if(data?.version&&$('sbVersionText'))$('sbVersionText').textContent='v'+data.version;
   $('sbApps').textContent=t('sb_apps',data?.apps?.length||0);
   $('sbHosts').textContent=t('sb_hosts',data?.hosts?.length||0);
   $('sbConns').textContent=t('sb_conns',data?.connections?.length||0);
@@ -637,7 +639,7 @@ window.receive=frame=>{
     samples.push({at:point.at,seq:point.seq,gap:point.gap,rates});
   }
   while(samples.length>920||samples[0]?.at<frame.at-905000)samples.shift();
-  syncSettings(first,reconnect);
+  syncSettings(reconnect);
   if(newInstance)setFrozen(false);
   if(reconnect&&view==='apps')post('details:on');
   if(pendingApp&&$('detail').open)showSnapshot(pendingApp);
@@ -693,6 +695,7 @@ let prefSec='sec-display';
 function setPrefSection(id){
   if(!$(id))return;
   prefSec=id;
+  if(view==='prefs'&&id==='sec-update')$('updateNotice').hidden=true;
   all('[data-pref-sec]').forEach(b=>b.setAttribute('aria-current',String(b.dataset.prefSec===prefSec)));
   all('#prefs .pref-group').forEach(g=>g.hidden=g.id!==prefSec);
   document.querySelector('.workspace')?.scrollTo(0,0);
@@ -710,13 +713,20 @@ function bindScrollReveal(el){
 }
 bindScrollReveal(document.querySelector('.workspace'));
 all('.dialog-body,.update-notes,.map-rank-list').forEach(bindScrollReveal);
-if($('sbVersion')){
-  $('sbVersion').onclick=()=>{
-    setPrefSection('sec-update');
-    go('prefs');
-    if(typeof updateInfo!=='undefined'&&updateInfo?.status==='idle'&&data?.mode!=='smoke')post('update:check');
-  };
+function showUpdates(){
+  setPrefSection('sec-update');
+  go('prefs');
+  $('updateTitle').focus({preventScroll:true});
 }
+$('sbVersion').onclick=()=>{
+  showUpdates();
+  if(updateInfo.status==='idle'&&data?.mode!=='smoke')post('update:check');
+};
+$('viewUpdate').onclick=showUpdates;
+$('dismissUpdate').onclick=()=>{
+  $('updateNotice').hidden=true;
+  $('sbVersion').focus({preventScroll:true});
+};
 document.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='f'){
     e.preventDefault();

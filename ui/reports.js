@@ -402,7 +402,10 @@ function applyTheme(){
 function savePrefs(){request('prefs',{theme:$('theme').value,lang:$('lang')?$('lang').value:'auto',read:lastRead,close_to_tray:$('closeAction').value==='tray',auto_update:Boolean($('autoUpdate')?.checked)});}
 $('theme').onchange=()=>{applyTheme();savePrefs();};
 if($('lang'))$('lang').onchange=()=>{applyLang();savePrefs();};
-if($('autoUpdate'))$('autoUpdate').onchange=()=>savePrefs();
+$('autoUpdate').onchange=()=>{
+  if(!$('autoUpdate').checked)$('updateNotice').hidden=true;
+  savePrefs();
+};
 $('closeAction').onchange=()=>{
   savePrefs();
   toast($('closeAction').value==='tray'?t('toast_close_tray'):t('toast_close_exit'));
@@ -559,17 +562,17 @@ for(const [id,key] of [['archiveEnabled','enabled'],['archiveKeepDailyHot','keep
     renderArchive();
   };
 }
-function syncSettings(first,reconnect){
-  if(first){
-    lastRead=data.prefs?.read||0;
-    $('theme').value=data.prefs?.theme||'auto';
-    if($('lang'))$('lang').value=data.prefs?.lang||'auto';
-    $('closeAction').value=data.prefs?.close_to_tray?'tray':'exit';
-    if($('autoUpdate'))$('autoUpdate').checked=Boolean(data.prefs?.auto_update);
-    applyLang();
-    applyTheme();
-    if(data.prefs?.auto_update&&data.mode!=='smoke')post('update:check');
-  }
+// User preferences are available before the first collector snapshot, even offline.
+window.loadPreferences=prefs=>{
+  lastRead=prefs.read||0;
+  $('theme').value=prefs.theme||'auto';
+  $('lang').value=prefs.lang||'auto';
+  $('closeAction').value=prefs.close_to_tray?'tray':'exit';
+  $('autoUpdate').checked=prefs.auto_update;
+  applyLang();
+  applyTheme();
+};
+function syncSettings(reconnect){
   if(reconnect||view!=='prefs'){
     bits=Boolean(data.settings.bits);
     $('unit').value=$('liveUnit').value=bits?'bits':'bytes';
@@ -670,14 +673,17 @@ $('saveStartup').onclick=()=>{
 
 // GitHub Releases update checker & installer download UI
 let updateInfo={status:'idle',current_version:data?.version||'',release:null,downloaded:0,total:0,speed_bps:0,file_path:null,sha256:null,verified:false,error:null,checked_at:null};
-let lastAnnouncedUpdate='';
 function renderUpdate(){
   if(!$('updateCard'))return;
   const u=updateInfo;
   const rel=u.release;
   const ver=u.current_version||data?.version||'';
-  if(ver&&$('updateCurrentVer'))$('updateCurrentVer').textContent='v'+ver;
-  const hasUpdate=Boolean(rel&&(u.status==='available'||u.status==='downloading'||u.status==='downloaded'));
+  if(ver)$('sbVersionText').textContent=$('updateCurrentVer').textContent='v'+ver;
+  if(!$('updateNotice').hidden&&rel){
+    $('updateNoticeText').textContent=t('upd_notice',rel.version);
+    $('updateNoticeCurrent').textContent=t('upd_current',ver);
+  }
+  const hasUpdate=Boolean(rel);
   if($('updateNavBadge'))$('updateNavBadge').hidden=!hasUpdate;
   if($('sbUpdateDot'))$('sbUpdateDot').hidden=!hasUpdate;
   if($('sbVersion')){
@@ -708,14 +714,15 @@ function renderUpdate(){
   else if(u.status==='downloading')summary=t('upd_downloading_msg',rel?.asset_name||'installer');
   else if(u.status==='downloaded')summary=t('upd_downloaded_msg');
   else if(u.status==='error')summary=u.error||t('upd_idle');
+  if(u.error&&u.status!=='error')summary+='  ·  '+u.error;
   if(u.checked_at&&u.status!=='checking'&&u.status!=='downloading'){
-    summary+='  ·  '+t('upd_checked_at',clock(u.checked_at));
+    summary+='  ·  '+t('upd_checked_at',stamp(u.checked_at));
   }
   $('updateSummary').textContent=summary;
   $('updateSummary').className=u.status==='error'?'danger':'muted';
 
   const meta=$('updateMeta');
-  if(rel&&(hasUpdate||u.status==='error'&&rel.asset_url)){
+  if(rel){
     const parts=[`<span class="mono">v${esc(ver)} → v${esc(rel.version)}</span>`];
     if(rel.published_at)parts.push(`<span>${esc(rel.published_at.slice(0,10))}</span>`);
     if(rel.asset_name)parts.push(`<span class="mono">${esc(rel.asset_name)}</span>`);
@@ -728,7 +735,7 @@ function renderUpdate(){
   }
 
   const notes=$('updateNotes');
-  if(rel?.notes&&hasUpdate){
+  if(rel?.notes){
     notes.textContent=rel.notes;
     notes.hidden=false;
   }else{
@@ -760,14 +767,16 @@ function renderUpdate(){
   $('installUpdate').hidden=!downloaded;
   $('updateActions').hidden=!(canDownload||downloading||downloaded);
 }
-window.updateState=state=>{
+window.updateState=(state,announce=false)=>{
   const prevStatus=updateInfo.status;
   updateInfo=state;
+  if(announce&&state.status==='available'&&state.release?.version&&$('autoUpdate').checked){
+    $('updateNotice').hidden=view==='prefs'&&prefSec==='sec-update';
+  }else if(!state.release||!['available','checking'].includes(state.status)){
+    $('updateNotice').hidden=true;
+  }
   renderUpdate();
-  if(state.status==='available'&&state.release?.version&&state.release.version!==lastAnnouncedUpdate){
-    lastAnnouncedUpdate=state.release.version;
-    toast(t('upd_toast_new',state.release.version));
-  }else if(prevStatus==='downloading'&&state.status==='downloaded'){
+  if(prevStatus==='downloading'&&state.status==='downloaded'){
     toast(t('upd_toast_done'));
   }
 };
