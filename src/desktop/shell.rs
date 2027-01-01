@@ -560,7 +560,9 @@ impl Render for Desktop {
             .text_color(c.text)
             .text_size(px(13.))
             .font_family("Microsoft YaHei UI")
-            .track_focus(&self.focus)
+            // Keep `track_focus` off `root` (and out of `header`): on Windows, `track_focus`
+            // calls `window.prevent_default()` on `MouseDownEvent`, which causes GPUI's
+            // `WM_NCLBUTTONDOWN` handler to swallow `WindowControlArea::{Drag,Min,Max,Close}`.
             .capture_key_down(cx.listener(Self::on_key))
             .child(header);
         if self.update_notice {
@@ -640,6 +642,7 @@ impl Render for Desktop {
                     .relative()
                     .flex_1()
                     .min_h_0()
+                    .track_focus(&self.focus)
                     .child(
                         div()
                             .id("workspace")
