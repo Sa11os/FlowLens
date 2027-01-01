@@ -32,7 +32,7 @@ impl AssetSource for Icons {
             "wmin" => "M5 12h14",
             "wmax" => "M5 5h14v14H5Z",
             "wrestore" => "M8 5h11v11M5 8h11v11H5Z",
-            "wclose" => "M6 6l12 12M18 6 6 18",
+            "wclose" => "M6 6L18 18M18 6L6 18",
             _ => return Ok(None),
         };
         let stroke = if path == "pause" { "2.8" } else { "1.8" };
@@ -203,15 +203,21 @@ impl Desktop {
             .child(
                 row()
                     .id("win-close")
+                    .group("win-close")
                     .w(px(44.))
                     .h_full()
                     .justify_center()
                     .cursor_pointer()
                     .flex_shrink_0()
-                    .text_color(c.muted)
-                    .hover(|s| s.bg(rgb(0xc42b1c)).text_color(rgb(0xffffff)))
+                    .hover(|s| s.bg(rgb(0xc42b1c)))
                     .window_control_area(WindowControlArea::Close)
-                    .child(svg().path("wclose").size(px(12.))),
+                    .child(
+                        svg()
+                            .path("wclose")
+                            .size(px(12.))
+                            .text_color(c.muted)
+                            .group_hover("win-close", |s| s.text_color(rgb(0xffffff))),
+                    ),
             );
 
         let titlebar = row()
