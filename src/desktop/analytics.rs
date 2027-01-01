@@ -389,22 +389,6 @@ fn elapsed(ms: u64) -> String {
     format!("{}:{:02}:{:02}", secs / 3600, (secs / 60) % 60, secs % 60)
 }
 
-fn stat(ui: &Desktop, label: &'static str, value: String, color: Rgba) -> Div {
-    col()
-        .gap_1()
-        .flex_1()
-        .min_w_0()
-        .child(ui.muted(label))
-        .child(
-            div()
-                .truncate()
-                .text_size(px(20.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(color)
-                .child(value),
-        )
-}
-
 fn position(bounds: Bounds<Pixels>, x: Pixels, count: usize) -> usize {
     let width = f32::from(bounds.size.width).max(1.);
     ((f32::from(x - bounds.left()) / width * count as f32) as usize).min(count.saturating_sub(1))
@@ -454,10 +438,10 @@ fn bars(
         let rx = b.rx as f32 / peak as f32 * h;
         let tx = b.tx as f32 / peak as f32 * h;
         if b.rx > 0 {
-            rect(x, h - rx.max(1.), width, rx.max(1.), c.accent);
+            rect(x, h - rx.max(1.), width, rx.max(1.), c.rx);
         }
         if b.tx > 0 {
-            rect(x, h - rx - tx.max(1.), width, tx.max(1.), c.green);
+            rect(x, h - rx - tx.max(1.), width, tx.max(1.), c.tx);
         }
         if b.total() == 0 {
             rect(x, h - 2., width, 2., c.muted);
@@ -713,11 +697,19 @@ impl Desktop {
                     .flex_wrap()
                     .child(
                         row()
+                            .gap_3()
                             .child(
-                                self.muted(self.t("● 下载", "● Download"))
-                                    .text_color(c.accent),
+                                row()
+                                    .gap(px(5.))
+                                    .child(div().size(px(7.)).rounded_full().bg(c.rx))
+                                    .child(self.muted(self.t("下载", "Download"))),
                             )
-                            .child(self.muted(self.t("● 上传", "● Upload")).text_color(c.green)),
+                            .child(
+                                row()
+                                    .gap(px(5.))
+                                    .child(div().size(px(7.)).rounded_full().bg(c.tx))
+                                    .child(self.muted(self.t("上传", "Upload"))),
+                            ),
                     )
                     .child(self.muted(tip)),
             )
@@ -740,15 +732,15 @@ impl Desktop {
 
 impl Desktop {
     fn usage_controls(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let mut periods = row().flex_wrap();
+        let mut periods = self.segments();
         for (days, label) in [
             (1, self.t("今天", "Today")),
-            (7, self.t("近 7 天", "7 days")),
-            (30, self.t("近 30 天", "30 days")),
-            (365, self.t("近一年", "1 year")),
+            (7, self.t("近 7 天", "7 Days")),
+            (30, self.t("近 30 天", "30 Days")),
+            (365, self.t("近一年", "1 Year")),
             (0, self.t("自定义", "Custom")),
         ] {
-            periods = periods.child(self.button(
+            periods = periods.child(self.seg_button(
                 format!("usage-period-{days}"),
                 label,
                 self.analytics.usage.days == days,
@@ -766,13 +758,13 @@ impl Desktop {
         }
         let u = &self.analytics.usage;
         let q = u.query.clone();
-        let mut actions = row().flex_wrap();
+        let mut actions = row().flex_wrap().gap_2().child(periods);
         if !u.legacy
             && let Some((start, end)) = bounds_ms(&q)
         {
             actions = actions.child(self.button(
                 "usage-ai",
-                self.t("AI 分析", "AI analysis"),
+                self.t("AI 分析", "AI Analyze"),
                 false,
                 cx,
                 move |ui, window, cx| {
@@ -793,16 +785,16 @@ impl Desktop {
             actions = actions.child(self.button(
                 "usage-export",
                 self.t("导出 CSV", "Export CSV"),
-                true,
+                false,
                 cx,
                 move |ui, _, _| ui.send(format!("export:{q}")),
             ));
         }
-        let mut controls = col().child(
+        let mut controls = col().gap_2().child(
             row()
                 .flex_wrap()
                 .justify_between()
-                .child(periods)
+                .child(self.page_title(self.t("用量分析", "Usage Analysis")))
                 .child(actions),
         );
         if u.days == 0 {
@@ -939,20 +931,16 @@ impl Desktop {
             elapsed(num(&report["covered_ms"]))
         };
         let stats = row()
-            .child(stat(
-                self,
+            .flex_wrap()
+            .gap(px(8.))
+            .child(self.metric_box(
                 self.t("总用量", "Total"),
                 fmt(rx.saturating_add(tx)),
                 c.text,
             ))
-            .child(stat(
-                self,
-                self.t("↓ 下载", "↓ Download"),
-                fmt(rx),
-                c.accent,
-            ))
-            .child(stat(self, self.t("↑ 上传", "↑ Upload"), fmt(tx), c.green))
-            .child(stat(self, self.t("采集时长", "Coverage"), coverage, c.text));
+            .child(self.metric_box(self.t("↓ 下载", "↓ Download"), fmt(rx), c.rx))
+            .child(self.metric_box(self.t("↑ 上传", "↑ Upload"), fmt(tx), c.tx))
+            .child(self.metric_box(self.t("采集时长", "Captured"), coverage, c.text));
         let mut foot = match txt(&report["granularity"]) {
             "minute" => self.t("按分钟汇总", "By minute"),
             "hour" => self.t("按小时汇总", "By hour"),
@@ -999,7 +987,16 @@ impl Desktop {
                     )),
             );
         } else {
-            card = card.child(self.usage_chart(report, &u.query, None, cx));
+            card = card.child(
+                div()
+                    .w_full()
+                    .p(px(10.))
+                    .rounded(px(6.))
+                    .bg(c.bg)
+                    .border_1()
+                    .border_color(c.border)
+                    .child(self.usage_chart(report, &u.query, None, cx)),
+            );
         }
         if !foot.is_empty() {
             card = card.child(self.muted(foot));
@@ -1042,15 +1039,15 @@ impl Desktop {
     fn usage_table(&self, report: &Value, search: Div, cx: &mut Context<Self>) -> Div {
         let u = &self.analytics.usage;
         let c = self.c;
-        let mut line = row();
+        let mut line = self.segments();
         for (hosts, label) in [
-            (false, self.t("应用排行", "Applications")),
+            (false, self.t("应用排行", "Apps")),
             (true, self.t("远端 IP", "Remote IPs")),
         ] {
             if hosts && u.legacy {
                 continue;
             }
-            line = line.child(self.button(
+            line = line.child(self.seg_button(
                 format!("usage-hosts-{hosts}"),
                 label,
                 u.hosts == hosts,
@@ -1121,7 +1118,15 @@ impl Desktop {
         } else {
             self.t("应用", "Application")
         };
-        let mut header = row().py_1().text_size(px(12.)).text_color(c.muted);
+        let mut header = row()
+            .h(px(32.))
+            .px(px(8.))
+            .bg(c.layer)
+            .border_y_1()
+            .border_color(c.border)
+            .text_size(px(11.5))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(c.muted);
         for (field, label) in [
             (Column::Name, name),
             (Column::Rx, self.t("下载", "Download")),
@@ -1196,8 +1201,8 @@ impl Desktop {
                             .w(px(38.)),
                     )
                     .child(label.child(bar))
-                    .child(pair(bytes(num(&item["rx"])), c.accent))
-                    .child(pair(bytes(num(&item["tx"])), c.green))
+                    .child(pair(bytes(num(&item["rx"])), c.rx))
+                    .child(pair(bytes(num(&item["tx"])), c.tx))
                     .child(pair(bytes(v), c.text))
                     .on_click(cx.listener(move |ui, _, window, cx| {
                         if hosts {

@@ -404,16 +404,16 @@ impl Desktop {
     }
 
     pub(super) fn ai_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let mut periods = row().flex_wrap();
+        let mut periods = self.segments();
         for (duration, zh, en) in [
-            (30, "30 分钟", "30 min"),
-            (60, "1 小时", "1 hour"),
-            (1440, "1 天", "1 day"),
-            (10080, "7 天", "7 days"),
-            (43200, "30 天", "30 days"),
+            (30, "30 分钟", "30m"),
+            (60, "1 小时", "1h"),
+            (1440, "1 天", "1d"),
+            (10080, "7 天", "7d"),
+            (43200, "30 天", "30d"),
             (0, "自定义", "Custom"),
         ] {
-            periods = periods.child(self.button(
+            periods = periods.child(self.seg_button(
                 format!("ai-period-{duration}"),
                 self.t(zh, en),
                 self.assistant_ui.minutes == duration,
@@ -421,7 +421,13 @@ impl Desktop {
                 move |this, _, _| this.assistant_ui.minutes = duration,
             ));
         }
-        let mut panel = col().gap_4().child(periods);
+        let mut panel = col().gap_3().child(
+            row()
+                .flex_wrap()
+                .justify_between()
+                .child(self.page_title(self.t("AI 流量分析", "AI Traffic Analysis")))
+                .child(periods),
+        );
         if self.assistant_ui.minutes == 0 {
             let end = self.ai_now();
             let from = self.input(
@@ -475,26 +481,40 @@ impl Desktop {
         let configured = self.ai_config["configured"] == true;
         let status = txt(&self.ai_state["status"]);
         let busy = matches!(status, "collecting" | "thinking" | "streaming");
-        let mut options = self.card().child(
+        if !configured {
+            panel = panel.child(
+                self.warning_banner(self.t(
+                    "尚未配置 AI 模型。请先填写兼容 OpenAI 格式的 API 地址、模型名称与 API Key。",
+                    "AI model not configured yet. Set an OpenAI-compatible URL, model name, and API key in Settings.",
+                ))
+                .child(self.link_button(
+                    "ai-go-cfg",
+                    self.t("前往配置", "Configure Now"),
+                    cx,
+                    |this, w, cx| {
+                        this.settings_ui.section = settings::Section::Ai;
+                        this.go(Page::Prefs, w, cx);
+                    },
+                )),
+            );
+        }
+        let options = self.card().child(
             row()
                 .justify_between()
-                .child(self.title(self.t("分析选项", "Analysis options")))
                 .child(
-                    self.muted(txt(&self.ai_config["model"]).to_owned())
-                        .flex_1()
-                        .truncate(),
+                    row()
+                        .gap_2()
+                        .child(self.title(self.t("分析选项", "Analysis Options")))
+                        .when(!txt(&self.ai_config["model"]).is_empty(), |d| {
+                            d.child(self.pill(
+                                txt(&self.ai_config["model"]).to_owned(),
+                                self.c.accent,
+                                self.c.soft,
+                            ))
+                        }),
                 )
                 .child(setup),
         );
-        if !configured {
-            options = options.child(
-                self.muted(self.t(
-                    "请先配置 AI 服务地址和模型。",
-                    "Set up an AI endpoint and model to begin.",
-                ))
-                .text_color(self.c.orange),
-            );
-        }
         let mut scope = row()
             .flex_wrap()
             .child(self.button(
@@ -514,9 +534,17 @@ impl Desktop {
         if let Some((start, end)) = self.ai_range(cx) {
             scope = scope.child(self.muted(format!("{} – {}", local_time(start), local_time(end))));
         }
-        let mut actions = row().child(self.muted(self.t(
-            "分析时会将问题、所选时段的流量汇总、应用名和上方选中的信息发送至配置的 AI 服务。",
-            "Your AI provider receives your question, traffic totals, app names and the selected details for this time range.")).flex_1());
+        let mut actions = row()
+            .pt(px(10.))
+            .border_t_1()
+            .border_color(self.c.rule)
+            .child(
+            self.muted(self.t(
+                "仅发送所选时段的统计摘要（应用名、远端 IP、事件）到你配置的 AI 服务",
+                "Only aggregated statistics for the selected range are sent to your AI endpoint",
+            ))
+            .flex_1(),
+        );
         if busy {
             actions = actions.child(self.button(
                 "ai-stop",

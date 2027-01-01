@@ -21,11 +21,12 @@ use gpui::{
     CursorStyle, Div, Entity, FocusHandle, FontWeight, Image, ImageFormat, KeyDownEvent,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathBuilder, Pixels, Point, Rgba,
     ScrollHandle, ScrollWheelEvent, SharedString, Stateful, Task, Timer, TitlebarOptions,
-    WeakEntity, Window, WindowAppearance, WindowBounds, WindowOptions, canvas, div, fill, img,
-    linear_color_stop, linear_gradient, point, prelude::*, px, relative, rgb, rgba, size, svg,
+    WeakEntity, Window, WindowAppearance, WindowBounds, WindowControlArea, WindowOptions, canvas,
+    div, fill, img, linear_color_stop, linear_gradient, point, prelude::*, px, relative, rgb, rgba,
+    size, svg,
 };
 use gpui_component::{
-    Root,
+    Root, Sizable,
     input::{Input, InputEvent, InputState},
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -187,7 +188,8 @@ pub(crate) fn run(
             window_min_size: Some(size(px(830.), px(600.))),
             titlebar: Some(TitlebarOptions {
                 title: Some("FlowLens".into()),
-                ..Default::default()
+                appears_transparent: true,
+                traffic_light_position: None,
             }),
             show: !smoke && !silent,
             focus: !smoke && !silent,

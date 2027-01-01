@@ -4,31 +4,58 @@ use super::*;
 pub(super) struct Colors {
     pub bg: Rgba,
     pub card: Rgba,
+    pub card_solid: Rgba,
+    pub layer: Rgba,
     pub text: Rgba,
     pub muted: Rgba,
+    pub faint: Rgba,
     pub border: Rgba,
+    pub border_strong: Rgba,
+    pub rule: Rgba,
+    pub control: Rgba,
+    pub control_checked: Rgba,
+    pub hover: Rgba,
+    pub hover_strong: Rgba,
     pub accent: Rgba,
+    pub on_accent: Rgba,
     pub soft: Rgba,
+    pub rx: Rgba,
+    pub tx: Rgba,
     pub green: Rgba,
     pub red: Rgba,
     pub orange: Rgba,
+    pub alert_bg: Rgba,
     pub dark: bool,
 }
 impl Colors {
     pub(super) fn new(dark: bool) -> Self {
         let color = |light, night| rgb(if dark { night } else { light });
+        let alpha = |light, night| rgba(if dark { night } else { light });
         Self {
             dark,
-            bg: color(0xf4f6fa, 0x10141c),
-            card: color(0xffffff, 0x191f2a),
-            text: color(0x17243b, 0xe9effb),
-            muted: color(0x596b83, 0xa0aec3),
-            border: color(0xdde4ee, 0x303949),
-            accent: color(0x1e60dc, 0x80afff),
-            soft: color(0xe8f0ff, 0x223655),
-            green: color(0x00836e, 0x44d9b0),
-            red: color(0xc63349, 0xff8694),
-            orange: color(0xb35e12, 0xffbc77),
+            bg: color(0xf3f3f3, 0x202020),
+            card: alpha(0xffffffb8, 0xffffff0a),
+            card_solid: color(0xffffff, 0x28292e),
+            layer: alpha(0xffffffe6, 0xffffff11),
+            text: color(0x1b1c22, 0xf1f2f6),
+            muted: color(0x5b5f6d, 0xa9adbb),
+            faint: color(0x8e92a0, 0x6f7384),
+            border: alpha(0x00000016, 0xffffff13),
+            border_strong: alpha(0x00000024, 0xffffff22),
+            rule: alpha(0x0000000f, 0xffffff0e),
+            control: alpha(0xffffffc7, 0xffffff0f),
+            control_checked: alpha(0xffffffff, 0xffffff1f),
+            hover: alpha(0x0000000a, 0xffffff0c),
+            hover_strong: alpha(0x00000011, 0xffffff16),
+            accent: color(0x0067c0, 0x4cc2ff),
+            on_accent: color(0xffffff, 0x00213b),
+            soft: alpha(0x0067c017, 0x4cc2ff1f),
+            rx: color(0x0a8bbd, 0x46cff4),
+            tx: color(0xcf4f26, 0xff8b66),
+            green: color(0x1f9d55, 0x4fd18b),
+            red: color(0xc42b1c, 0xff6a5c),
+            orange: color(0x9a5b00, 0xf4b446),
+            alert_bg: alpha(0xf0a01e24, 0xf4aa3c24),
         }
     }
 }
@@ -105,14 +132,20 @@ impl Desktop {
             .gap_3()
             .p_4()
             .min_w_0()
-            .rounded_xl()
+            .rounded(px(8.))
             .bg(self.c.card)
             .border_1()
             .border_color(self.c.border)
     }
     pub(super) fn title(&self, label: impl Into<SharedString>) -> Div {
         div()
-            .text_size(px(16.))
+            .text_size(px(14.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(label.into())
+    }
+    pub(super) fn page_title(&self, label: impl Into<SharedString>) -> Div {
+        div()
+            .text_size(px(20.))
             .font_weight(FontWeight::SEMIBOLD)
             .child(label.into())
     }
@@ -121,6 +154,199 @@ impl Desktop {
             .text_size(px(12.))
             .text_color(self.c.muted)
             .child(label.into())
+    }
+    pub(super) fn segments(&self) -> Div {
+        row()
+            .gap(px(2.))
+            .p(px(2.))
+            .bg(self.c.control)
+            .border_1()
+            .border_color(self.c.border)
+            .rounded(px(6.))
+            .flex_shrink_0()
+    }
+    pub(super) fn seg_button(
+        &self,
+        id: impl Into<SharedString>,
+        label: impl Into<SharedString>,
+        active: bool,
+        cx: &mut Context<Self>,
+        f: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> Stateful<Div> {
+        let c = self.c;
+        row()
+            .id(id.into())
+            .justify_center()
+            .cursor_pointer()
+            .flex_shrink_0()
+            .h(px(25.))
+            .px(px(10.))
+            .rounded(px(4.))
+            .text_size(px(12.))
+            .whitespace_nowrap()
+            .bg(if active {
+                c.control_checked
+            } else {
+                rgba(0x00000000)
+            })
+            .text_color(if active { c.text } else { c.muted })
+            .font_weight(if active {
+                FontWeight::SEMIBOLD
+            } else {
+                FontWeight::NORMAL
+            })
+            .when(active, |d| d.shadow_sm())
+            .when(!active, |d| {
+                d.hover(move |s| s.bg(c.hover).text_color(c.text))
+            })
+            .child(label.into())
+            .on_click(cx.listener(move |ui, _, window, cx| {
+                f(ui, window, cx);
+                cx.notify();
+            }))
+    }
+    pub(super) fn link_button(
+        &self,
+        id: impl Into<SharedString>,
+        label: impl Into<SharedString>,
+        cx: &mut Context<Self>,
+        f: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> Stateful<Div> {
+        let c = self.c;
+        row()
+            .id(id.into())
+            .justify_center()
+            .cursor_pointer()
+            .flex_shrink_0()
+            .gap_1()
+            .h(px(26.))
+            .px(px(6.))
+            .rounded(px(6.))
+            .text_size(px(12.))
+            .text_color(c.accent)
+            .whitespace_nowrap()
+            .hover(move |d| d.bg(c.soft).text_color(c.accent))
+            .child(label.into())
+            .on_click(cx.listener(move |ui, _, window, cx| {
+                f(ui, window, cx);
+                cx.notify();
+            }))
+    }
+    pub(super) fn pill(&self, label: impl Into<SharedString>, fg: Rgba, bg: Rgba) -> Div {
+        div()
+            .px(px(7.))
+            .py(px(2.))
+            .rounded_full()
+            .bg(bg)
+            .text_color(fg)
+            .text_size(px(11.))
+            .font_weight(FontWeight::MEDIUM)
+            .whitespace_nowrap()
+            .flex_shrink_0()
+            .child(label.into())
+    }
+    pub(super) fn metric_box(
+        &self,
+        label: impl Into<SharedString>,
+        value: impl Into<SharedString>,
+        color: Rgba,
+    ) -> Div {
+        let c = self.c;
+        col()
+            .gap_1()
+            .flex_1()
+            .min_w(px(120.))
+            .px(px(12.))
+            .py(px(9.))
+            .rounded(px(6.))
+            .bg(c.bg)
+            .border_1()
+            .border_color(c.rule)
+            .child(
+                div()
+                    .text_size(px(11.5))
+                    .text_color(c.muted)
+                    .truncate()
+                    .child(label.into()),
+            )
+            .child(
+                div()
+                    .text_size(px(18.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(color)
+                    .truncate()
+                    .child(value.into()),
+            )
+    }
+    pub(super) fn vital_card(
+        &self,
+        dot_color: Rgba,
+        label: impl Into<SharedString>,
+        value: impl Into<SharedString>,
+        value_color: Rgba,
+        sub: impl Into<SharedString>,
+    ) -> Div {
+        let c = self.c;
+        col()
+            .gap(px(2.))
+            .flex_1()
+            .min_w(px(150.))
+            .px(px(14.))
+            .py(px(10.))
+            .rounded(px(8.))
+            .bg(c.card)
+            .border_1()
+            .border_color(c.border)
+            .child(
+                row()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .size(px(7.))
+                            .rounded_full()
+                            .bg(dot_color)
+                            .flex_shrink_0(),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(c.muted)
+                            .truncate()
+                            .child(label.into()),
+                    ),
+            )
+            .child(
+                div()
+                    .text_size(px(21.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(value_color)
+                    .truncate()
+                    .child(value.into()),
+            )
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(c.muted)
+                    .truncate()
+                    .child(sub.into()),
+            )
+    }
+    pub(super) fn warning_banner(&self, text: impl Into<SharedString>) -> Div {
+        let c = self.c;
+        let mut border = c.orange;
+        border.a = 0.25;
+        row()
+            .w_full()
+            .flex_wrap()
+            .px(px(14.))
+            .py(px(9.))
+            .rounded(px(7.))
+            .bg(c.alert_bg)
+            .border_1()
+            .border_color(border)
+            .text_color(c.orange)
+            .text_size(px(12.5))
+            .child(div().flex_1().min_w_0().child(text.into()))
     }
     pub(super) fn button(
         &self,
@@ -136,20 +362,24 @@ impl Desktop {
             .justify_center()
             .cursor_pointer()
             .flex_shrink_0()
-            .h(px(31.))
+            .h(px(30.))
             .px(px(11.))
-            .rounded_md()
+            .rounded(px(6.))
             .border_1()
-            .text_size(px(13.))
+            .text_size(px(12.5))
             .whitespace_nowrap()
-            .bg(if active { c.accent } else { c.card })
+            .bg(if active { c.accent } else { c.control })
             .border_color(if active { c.accent } else { c.border })
-            .text_color(if active {
-                if c.dark { rgb(0x102140) } else { rgb(0xffffff) }
+            .text_color(if active { c.on_accent } else { c.text })
+            .font_weight(if active {
+                FontWeight::SEMIBOLD
             } else {
-                c.text
+                FontWeight::NORMAL
             })
-            .hover(move |d| d.bg(c.soft).text_color(c.accent).border_color(c.accent))
+            .when(active, |d| d.hover(move |s| s.opacity(0.92)))
+            .when(!active, |d| {
+                d.hover(move |s| s.bg(c.hover_strong).border_color(c.border_strong))
+            })
             .active(move |d| d.bg(c.border))
             .child(label.into())
             .on_click(cx.listener(move |ui, _, window, cx| {
@@ -157,7 +387,7 @@ impl Desktop {
                 cx.notify();
             }))
     }
-    pub(super) fn input(
+    pub(super) fn ensure_input(
         &mut self,
         key: &'static str,
         initial: impl Into<String>,
@@ -165,7 +395,7 @@ impl Desktop {
         masked: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Entity<InputState> {
         let field = self.inputs.entry(key).or_insert_with(|| {
             let initial = self
                 .initial_values
@@ -210,7 +440,19 @@ impl Desktop {
                 field.set_placeholder(placeholder.to_owned(), window, cx);
             });
         }
-        div().min_w_0().flex_1().child(Input::new(&field.state))
+        field.state.clone()
+    }
+    pub(super) fn input(
+        &mut self,
+        key: &'static str,
+        initial: impl Into<String>,
+        placeholder: &str,
+        masked: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let state = self.ensure_input(key, initial, placeholder, masked, window, cx);
+        div().min_w_0().flex_1().child(Input::new(&state).small())
     }
     pub(super) fn value(&self, key: &str, cx: &App) -> String {
         self.inputs

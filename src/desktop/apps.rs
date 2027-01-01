@@ -466,12 +466,12 @@ impl Desktop {
                     .child(self.muted(self.t("速度 / 会话累计", "Rate / session total")))
                     .child(
                         div()
-                            .text_color(self.c.accent)
+                            .text_color(self.c.rx)
                             .child(format!("↓ {}", metric("rx"))),
                     )
                     .child(
                         div()
-                            .text_color(self.c.green)
+                            .text_color(self.c.tx)
                             .child(format!("↑ {}", metric("tx"))),
                     ),
             );
@@ -632,7 +632,7 @@ impl Desktop {
             .enumerate()
         {
             let n = field.value(r);
-            let color = if idx % 2 == 0 { c.accent } else { c.green };
+            let color = if idx % 2 == 0 { c.rx } else { c.tx };
             let mut cell = column(0.145).text_right().text_color(color);
             let label = if self.data["app_error"].is_string() {
                 "—".to_owned()
@@ -686,19 +686,19 @@ impl Desktop {
         let pages = items.len().div_ceil(PAGE_SIZE).max(1);
         self.apps.page = self.apps.page.min(pages - 1);
         let page = self.apps.page;
-        let mut tabs = row().flex_wrap();
+        let mut tabs = self.segments();
         for (mode, key, title, list) in [
             (View::Apps, "apps", self.t("活跃应用", "Apps"), "apps"),
             (View::Hosts, "hosts", self.t("远端 IP", "Hosts"), "hosts"),
             (
                 View::Sockets,
                 "sockets",
-                self.t("已建立 TCP", "Established TCP"),
+                self.t("TCP 连接", "TCP"),
                 "connections",
             ),
         ] {
-            let label = format!("{title}  {}", rows(&data[list]).len());
-            tabs = tabs.child(self.button(
+            let label = format!("{title} {}", rows(&data[list]).len());
+            tabs = tabs.child(self.seg_button(
                 format!("tab-{key}"),
                 label,
                 view == mode,
@@ -706,23 +706,46 @@ impl Desktop {
                 move |this, _, _| this.set_apps_mode(key),
             ));
         }
-        let mut table = self
-            .card()
-            .child(tabs)
-            .child(row().child(search).child(self.button(
-                "resmon",
-                self.t("资源监视器", "Resource monitor"),
-                false,
-                cx,
-                |this, _, _| this.send("monitor"),
-            )));
+        let mut table = self.card().gap_0().p_0().overflow_hidden().child(
+            row()
+                .flex_wrap()
+                .justify_between()
+                .px(px(16.))
+                .py(px(10.))
+                .gap_3()
+                .child(tabs)
+                .child(div().flex_1().min_w(px(180.)).max_w(px(340.)).child(search))
+                .child(self.button(
+                    "resmon",
+                    self.t("资源监视器", "Resource Monitor"),
+                    false,
+                    cx,
+                    |this, _, _| this.send("monitor"),
+                )),
+        );
         for err in [data["tcp_error"].as_str(), data["app_error"].as_str()]
             .into_iter()
             .flatten()
         {
-            table = table.child(self.muted(err.to_owned()).text_color(self.c.orange));
+            table = table.child(
+                div()
+                    .px(px(16.))
+                    .py(px(6.))
+                    .text_size(px(12.))
+                    .text_color(self.c.orange)
+                    .child(err.to_owned()),
+            );
         }
-        let mut header = row().gap_0().text_size(px(12.)).text_color(self.c.muted);
+        let mut header = row()
+            .gap_0()
+            .h(px(32.))
+            .px(px(12.))
+            .bg(self.c.layer)
+            .border_y_1()
+            .border_color(self.c.border)
+            .text_size(px(11.5))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(self.c.muted);
         let columns = if view == View::Sockets {
             vec![
                 (Field::Name, self.t("应用", "App"), 0.23),
@@ -774,33 +797,31 @@ impl Desktop {
             header = header.child(cell.child(label));
         }
         table = table.child(header);
-        let mut body = col().gap_0().text_size(px(12.));
+        let mut body = col().gap_0().px(px(12.)).text_size(px(12.5));
         if items.is_empty() {
-            body = body.child(
-                self.muted(if self.apps.search.trim().is_empty() {
+            body = body.child(row().justify_center().min_h(px(92.)).child(self.muted(
+                if self.apps.search.trim().is_empty() {
                     self.t("等待网络活动", "Waiting for network activity")
                 } else {
                     self.t("暂无匹配结果", "No matches")
-                })
-                .py_4(),
-            );
+                },
+            )));
         }
         for item in items.iter().skip(page * PAGE_SIZE).take(PAGE_SIZE) {
             body = body.child(self.traffic_line(item, view, cx));
         }
-        let mut pager =
-            row().child(self.muted(format!("{}  ·  {} / {}", items.len(), page + 1, pages)));
+        let mut pager_btns = row().gap(px(6.));
         if page > 0 {
-            pager = pager.child(self.button(
+            pager_btns = pager_btns.child(self.button(
                 "apps-prev",
-                self.t("上一页", "Previous"),
+                self.t("上一页", "Prev"),
                 false,
                 cx,
                 |this, _, _| this.apps.page = this.apps.page.saturating_sub(1),
             ));
         }
         if page + 1 < pages {
-            pager = pager.child(self.button(
+            pager_btns = pager_btns.child(self.button(
                 "apps-next",
                 self.t("下一页", "Next"),
                 false,
@@ -808,6 +829,14 @@ impl Desktop {
                 |this, _, _| this.apps.page += 1,
             ));
         }
+        let pager = row()
+            .justify_between()
+            .px(px(16.))
+            .py(px(8.))
+            .border_t_1()
+            .border_color(self.c.rule)
+            .child(self.muted(format!("{}  ·  {} / {}", items.len(), page + 1, pages)))
+            .child(pager_btns);
         let speed = |key: &str| {
             if self.connected && data["network_error"].is_null() && !rows(&data["links"]).is_empty()
             {
@@ -816,12 +845,60 @@ impl Desktop {
                 "—".into()
             }
         };
-        col().child(row().flex_wrap().child(self.title(self.t("应用与连接", "Applications & connections")))
-            .child(div().text_color(self.c.accent).child(format!("↓ {}", speed("rx"))))
-            .child(div().text_color(self.c.green).child(format!("↑ {}", speed("tx")))))
+        let wide = window.viewport_size().width >= px(980.);
+        let v_rx = self.vital_card(
+            self.c.rx,
+            self.t("实时下载", "Download"),
+            speed("rx"),
+            self.c.rx,
+            self.t("整机下载速度", "Machine download rate"),
+        );
+        let v_tx = self.vital_card(
+            self.c.tx,
+            self.t("实时上传", "Upload"),
+            speed("tx"),
+            self.c.tx,
+            self.t("整机上传速度", "Machine upload rate"),
+        );
+        let v_apps = self.vital_card(
+            self.c.accent,
+            self.t("活跃应用", "Active Apps"),
+            rows(&data["apps"]).len().to_string(),
+            self.c.text,
+            self.t("按程序名聚合", "Grouped by executable"),
+        );
+        let v_hosts = self.vital_card(
+            self.c.green,
+            self.t("远端 IP · 连接", "Remote IPs"),
+            rows(&data["hosts"]).len().to_string(),
+            self.c.text,
+            if self.en {
+                format!("{} established TCP", rows(&data["connections"]).len())
+            } else {
+                format!("TCP 已建立 {} 条", rows(&data["connections"]).len())
+            },
+        );
+        let vitals = if wide {
+            row()
+                .gap_3()
+                .child(v_rx)
+                .child(v_tx)
+                .child(v_apps)
+                .child(v_hosts)
+        } else {
+            col()
+                .gap_2()
+                .child(row().gap_2().child(v_rx).child(v_tx))
+                .child(row().gap_2().child(v_apps).child(v_hosts))
+        };
+        col()
+            .gap_3()
+            .child(vitals)
             .child(table.child(body).child(pager))
-            .child(self.muted(self.t("累计用量包含采集启动以来的 TCP 与 UDP。连接列表显示当前已建立的外部 TCP 连接。",
-                "Session totals include TCP and UDP. Connections show established external TCP sockets.")))
+            .child(self.muted(self.t(
+                "显示已建立的 IPv4 / IPv6 TCP 连接及按远端 IP 聚合的下载/上传流量，已过滤本机回环。应用与远端 IP 累计值均从服务启动时算起，含 TCP 与 UDP 收发量。",
+                "Shows established IPv4/IPv6 TCP connections and per-remote-IP traffic (loopback excluded). Session totals include TCP and UDP since collector startup.",
+            )))
     }
 }
 

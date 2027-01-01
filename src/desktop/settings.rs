@@ -61,31 +61,78 @@ impl Desktop {
     }
 
     pub(super) fn settings_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let mut tabs = row().flex_wrap();
-        for (i, (section, zh, en)) in [
-            (Section::Display, "外观", "Display"),
-            (Section::Geo, "GeoIP", "GeoIP"),
-            (Section::Startup, "启动与后台", "Startup"),
-            (Section::Data, "数据与历史", "Storage"),
-            (Section::Service, "服务与诊断", "Diagnostics"),
-            (Section::Ai, "AI 模型", "AI model"),
-            (Section::Update, "软件更新", "Updates"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            tabs = tabs.child(self.button(
-                format!("settings-tab-{i}"),
-                self.t(zh, en),
-                self.settings_ui.section == section,
-                cx,
-                move |this, _, _| {
-                    this.settings_ui.section = section;
-                    if section == Section::Startup {
-                        this.send("startup:get");
-                    }
-                },
-            ));
+        let c = self.c;
+        let wide = window.viewport_size().width >= px(980.);
+        let items = [
+            (Section::Display, "theme", "外观与显示", "Appearance"),
+            (Section::Geo, "map", "GeoIP 与地图", "GeoIP & Map"),
+            (Section::Startup, "power", "启动与后台", "Startup & Tray"),
+            (Section::Data, "usage", "数据与历史", "Data & Retention"),
+            (
+                Section::Service,
+                "settings",
+                "服务与诊断",
+                "Service & Diagnostics",
+            ),
+            (Section::Ai, "ai", "AI 分析", "AI Analysis"),
+            (Section::Update, "export", "软件更新", "Updates"),
+        ];
+        let mut nav = if wide {
+            col().w(px(196.)).flex_shrink_0().gap(px(3.))
+        } else {
+            row().flex_wrap().gap(px(4.))
+        };
+        for (i, (section, icon_name, zh, en)) in items.into_iter().enumerate() {
+            let active = self.settings_ui.section == section;
+            nav = nav.child(
+                row()
+                    .id(("settings-tab", i))
+                    .relative()
+                    .when(wide, |d| d.w_full())
+                    .h(px(34.))
+                    .px(px(12.))
+                    .gap(px(9.))
+                    .rounded(px(6.))
+                    .cursor_pointer()
+                    .bg(if active { c.layer } else { rgba(0x00000000) })
+                    .text_size(px(13.))
+                    .text_color(if active { c.text } else { c.muted })
+                    .font_weight(if active {
+                        FontWeight::SEMIBOLD
+                    } else {
+                        FontWeight::MEDIUM
+                    })
+                    .when(!active, |d| {
+                        d.hover(move |s| s.bg(c.hover).text_color(c.text))
+                    })
+                    .when(active && wide, |d| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .left_0()
+                                .top(px(8.))
+                                .bottom(px(8.))
+                                .w(px(3.))
+                                .rounded_full()
+                                .bg(c.accent),
+                        )
+                    })
+                    .child(
+                        svg()
+                            .path(icon_name)
+                            .size(px(15.))
+                            .text_color(if active { c.accent } else { c.muted })
+                            .flex_shrink_0(),
+                    )
+                    .child(self.t(zh, en))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.settings_ui.section = section;
+                        if section == Section::Startup {
+                            this.send("startup:get");
+                        }
+                        cx.notify();
+                    })),
+            );
         }
         let body = match self.settings_ui.section {
             Section::Display => self.display_settings(window, cx),
@@ -96,7 +143,50 @@ impl Desktop {
             Section::Ai => self.ai_settings(window, cx),
             Section::Update => self.update_settings(cx),
         };
-        col().gap_4().child(tabs).child(body)
+        let content = col()
+            .flex_1()
+            .min_w_0()
+            .max_w(px(860.))
+            .gap(px(10.))
+            .child(body);
+        if wide {
+            row().items_start().gap(px(18.)).child(nav).child(content)
+        } else {
+            col().gap(px(12.)).child(nav).child(content)
+        }
+    }
+
+    fn setting_row(
+        &self,
+        title: &'static str,
+        detail: &'static str,
+        control: impl IntoElement,
+    ) -> Div {
+        row()
+            .w_full()
+            .flex_wrap()
+            .justify_between()
+            .px(px(16.))
+            .py(px(12.))
+            .gap(px(14.))
+            .rounded(px(8.))
+            .bg(self.c.card)
+            .border_1()
+            .border_color(self.c.border)
+            .child(
+                col()
+                    .gap(px(2.))
+                    .min_w_0()
+                    .flex_1()
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(title),
+                    )
+                    .when(!detail.is_empty(), |v| v.child(self.muted(detail))),
+            )
+            .child(control)
     }
 
     fn setting_line(
@@ -156,11 +246,11 @@ impl Desktop {
 
     fn display_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let auto = self.t("跟随系统", "System");
-        let mut languages = row();
+        let mut languages = self.segments();
         for (value, label) in [("auto", auto), ("zh", "简体中文"), ("en", "English")] {
             let selected =
                 self.prefs.lang == value || (value == "auto" && self.prefs.lang.is_empty());
-            languages = languages.child(self.button(
+            languages = languages.child(self.seg_button(
                 format!("lang-{value}"),
                 label,
                 selected,
@@ -171,7 +261,7 @@ impl Desktop {
                 },
             ));
         }
-        let mut themes = row();
+        let mut themes = self.segments();
         for (value, label) in [
             ("auto", auto),
             ("light", self.t("浅色", "Light")),
@@ -179,7 +269,7 @@ impl Desktop {
         ] {
             let selected =
                 self.prefs.theme == value || (value == "auto" && self.prefs.theme.is_empty());
-            themes = themes.child(self.button(
+            themes = themes.child(self.seg_button(
                 format!("theme-{value}"),
                 label,
                 selected,
@@ -190,20 +280,16 @@ impl Desktop {
                 },
             ));
         }
-        let mut card = self
-            .card()
-            .child(self.title(self.t("外观与显示", "Appearance")))
-            .child(self.setting_line(
-                self.t("界面语言", "Language"),
-                self.t("同时切换托盘菜单", "Also applies to the tray menu"),
-                languages,
-            ))
-            .child(self.setting_line(self.t("主题外观", "Theme"), "", themes));
-        let mut units = row();
-        for (bits, label) in [(false, "MiB/s"), (true, "Mbps")] {
-            units = units.child(self.button(
+        let mut units = self.segments();
+        for (bits, label) in [(false, "字节/秒 (MiB/s)"), (true, "比特/秒 (Mbps)")] {
+            let text = if self.en {
+                if bits { "Mbps" } else { "MiB/s" }
+            } else {
+                label
+            };
+            units = units.child(self.seg_button(
                 format!("unit-{bits}"),
-                label,
+                text,
                 self.prefs.bits == bits,
                 cx,
                 move |this, _, _| {
@@ -212,13 +298,41 @@ impl Desktop {
                 },
             ));
         }
-        card = card.child(self.setting_line(
-            self.t("速率单位", "Rate units"),
-            self.t("用于实时流量与应用列表", "Used by live traffic and apps"),
-            units,
-        ));
+        let group = col()
+            .gap(px(10.))
+            .child(
+                div()
+                    .text_size(px(16.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .px(px(2.))
+                    .child(self.t("外观与显示", "Appearance")),
+            )
+            .child(self.setting_row(
+                self.t("界面语言", "Language"),
+                self.t(
+                    "支持简体中文与 English，切换后立即生效并同步托盘菜单",
+                    "Switch between Simplified Chinese and English (syncs tray menu immediately)",
+                ),
+                languages,
+            ))
+            .child(self.setting_row(
+                self.t("主题外观", "Theme"),
+                self.t(
+                    "跟随 Windows 系统主题，或固定浅色 / 深色模式",
+                    "Follow Windows theme or force Light / Dark mode",
+                ),
+                themes,
+            ))
+            .child(self.setting_row(
+                self.t("速率单位", "Rate Unit"),
+                self.t(
+                    "影响流量总览与应用列表中的实时速率显示",
+                    "Applies to live speed readings in Overview and Apps",
+                ),
+                units,
+            ));
         if !self.connected {
-            return card.child(self.muted(self.t(
+            return group.child(self.muted(self.t(
                 "连接采集服务后可修改上传提醒。",
                 "Connect to the collector to change upload alerts.",
             )));
@@ -232,11 +346,11 @@ impl Desktop {
             cx,
         );
         let controls = row()
-            .child(div().w(px(105.)).child(input))
+            .child(div().w(px(100.)).child(input))
             .child(self.muted("MiB/s"))
             .child(self.button(
                 "limit-save",
-                self.t("保存", "Save"),
+                self.t("保存设置", "Save"),
                 true,
                 cx,
                 |this, _, cx| match this.value("upload-limit", cx).trim().parse::<u32>() {
@@ -247,11 +361,11 @@ impl Desktop {
                     )),
                 },
             ));
-        card.child(self.setting_line(
-            self.t("持续上传提醒", "Upload alerts"),
+        group.child(self.setting_row(
+            self.t("持续上传提醒", "High Upload Alert"),
             self.t(
-                "连续 10 秒达到阈值时提醒，间隔 5 分钟。填 0 关闭。",
-                "Alerts after 10 seconds above the threshold, every 5 minutes. Use 0 to disable.",
+                "整机上传连续 10 秒达到阈值时提醒，间隔 5 分钟再次提醒；设为 0 关闭",
+                "Alert after 10s sustained upload above threshold (5m cooldown; 0 disables)",
             ),
             controls,
         ))

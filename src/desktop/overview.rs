@@ -145,7 +145,7 @@ fn paint_lines(
 ) {
     let x = |f: f32| bounds.left() + bounds.size.width * f;
     let y = |v: f64| bounds.bottom() - bounds.size.height * (v / top).clamp(0., 1.) as f32;
-    for (tx, color) in [(false, c.accent), (true, c.green)] {
+    for (tx, color) in [(false, c.rx), (true, c.tx)] {
         let mut stroke = PathBuilder::stroke(px(if small { 1.3 } else { 1.9 }));
         let mut fill_path = PathBuilder::fill();
         let mut last = None;
@@ -444,7 +444,7 @@ impl Desktop {
                             let x = line[i].x;
                             band(window, x, x, shade(c.text, 0.6));
                             if let Some((rx, tx)) = line[i].value {
-                                for (value, color) in [(rx, c.accent), (tx, c.green)] {
+                                for (value, color) in [(rx, c.rx), (tx, c.tx)] {
                                     let origin = point(
                                         b.left() + b.size.width * x - px(3.),
                                         b.bottom() - b.size.height * (value / top) as f32 - px(3.),
@@ -482,18 +482,26 @@ impl Desktop {
                     .text_size(px(11.))
             }));
         col()
-            .gap_0()
+            .gap(px(6.))
             .child(
                 row()
                     .justify_between()
                     .flex_wrap()
                     .child(
                         row()
+                            .gap_3()
                             .child(
-                                self.muted(self.t("● 下载", "● Download"))
-                                    .text_color(c.accent),
+                                row()
+                                    .gap(px(5.))
+                                    .child(div().size(px(7.)).rounded_full().bg(c.rx))
+                                    .child(self.muted(self.t("下载", "Download"))),
                             )
-                            .child(self.muted(self.t("● 上传", "● Upload")).text_color(c.green)),
+                            .child(
+                                row()
+                                    .gap(px(5.))
+                                    .child(div().size(px(7.)).rounded_full().bg(c.tx))
+                                    .child(self.muted(self.t("上传", "Upload"))),
+                            ),
                     )
                     .child(self.muted(tip)),
             )
@@ -531,7 +539,7 @@ impl Desktop {
         )
     }
 
-    fn adapters(&self, cx: &mut Context<Self>) -> Div {
+    fn adapters(&self, rail: bool, cx: &mut Context<Self>) -> Div {
         let (frame, samples) = self.live_frame();
         let mut targets = vec![""];
         targets.extend(rows(&frame["links"]).iter().map(|l| txt(&l["id"])));
@@ -548,36 +556,66 @@ impl Desktop {
             }
         }
         let c = self.c;
-        let mut list = row()
-            .id("adapter-list")
-            .flex_wrap()
-            .max_h(px(130.))
-            .overflow_y_scroll();
+        let count_text = if self.en {
+            format!("{}", targets.len())
+        } else {
+            format!("{} 个", targets.len())
+        };
+        let mut list = if rail {
+            col().id("adapter-rail").gap(px(5.)).min_w_0()
+        } else {
+            row()
+                .id("adapter-list")
+                .flex_wrap()
+                .gap(px(6.))
+                .max_h(px(124.))
+                .overflow_y_scroll()
+        };
         for (i, id) in targets.into_iter().enumerate() {
             let current = self.overview.adapter == id;
             let label = self.adapter_name(frame, id);
             let key = id.to_string();
             let mut item = row()
                 .id(("adapter", i))
-                .py_2()
-                .px_3()
-                .rounded_lg()
+                .relative()
+                .when(rail, |d| d.w_full().justify_between())
+                .px(px(10.))
+                .py(px(8.))
+                .gap(px(8.))
+                .rounded(px(7.))
                 .border_1()
-                .bg(if current { c.soft } else { c.card })
-                .border_color(if current { c.accent } else { c.border })
+                .bg(if current { c.layer } else { c.card })
+                .border_color(if current { c.border_strong } else { c.border })
                 .cursor_pointer()
-                .hover(move |s| s.border_color(c.accent))
+                .when(!current, |d| d.hover(move |s| s.bg(c.hover_strong)))
+                .when(current && rail, |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .top(px(9.))
+                            .bottom(px(9.))
+                            .w(px(3.))
+                            .rounded_full()
+                            .bg(c.accent),
+                    )
+                })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.overview.adapter = key.clone();
                     this.overview.cursor = None;
                     cx.notify();
                 }));
-            let mut details = col().gap_0().min_w_0().child(
+            let mut details = col().gap(px(1.)).min_w_0().flex_1().child(
                 div()
-                    .max_w(px(230.))
+                    .when(!rail, |d| d.max_w(px(210.)))
                     .truncate()
-                    .text_color(if current { c.accent } else { c.text })
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(px(12.5))
+                    .text_color(if current { c.text } else { c.muted })
+                    .font_weight(if current {
+                        FontWeight::SEMIBOLD
+                    } else {
+                        FontWeight::MEDIUM
+                    })
                     .child(label),
             );
             if !historic {
@@ -594,60 +632,75 @@ impl Desktop {
                 };
                 let summary = value.map_or_else(
                     || "—".into(),
-                    |(rx, tx)| format!("↓ {}   ↑ {}", rate(rx, bits), rate(tx, bits)),
+                    |(rx, tx)| format!("↓ {}  ↑ {}", rate(rx, bits), rate(tx, bits)),
                 );
-                details = details.child(self.muted(summary).text_size(px(11.)));
-                item = item
-                    .child(details)
-                    .child(div().w(px(48.)).child(trend(points, c, 25.)));
+                details = details.child(self.muted(summary).text_size(px(11.)).truncate());
+                item = item.child(details).child(
+                    div()
+                        .w(px(54.))
+                        .h(px(30.))
+                        .flex_shrink_0()
+                        .rounded(px(4.))
+                        .bg(c.bg)
+                        .border_1()
+                        .border_color(c.border)
+                        .overflow_hidden()
+                        .child(trend(points, c, 28.)),
+                );
             } else {
                 item = item.child(details);
             }
             list = list.child(item);
         }
-        div().child(list)
+        if rail {
+            col()
+                .w(px(228.))
+                .flex_shrink_0()
+                .gap(px(6.))
+                .child(
+                    row()
+                        .justify_between()
+                        .px(px(4.))
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(c.muted)
+                                .child(self.t("网络接口", "Interfaces")),
+                        )
+                        .child(self.muted(count_text).text_size(px(11.5))),
+                )
+                .child(list)
+        } else {
+            div().child(list)
+        }
     }
 
     fn home_metrics(&self) -> Div {
         let (frame, samples) = self.live_frame();
         let c = self.c;
-        let metric = |label: &'static str, text: String, color: Rgba| {
-            col()
-                .gap_1()
-                .flex_1()
-                .min_w(px(112.))
-                .child(self.muted(label))
-                .child(
-                    div()
-                        .text_color(color)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_size(px(20.))
-                        .truncate()
-                        .child(text),
-                )
-        };
-        let line = row().flex_wrap().justify_between();
+        let line = row().flex_wrap().gap(px(8.));
         if self.overview.period != 0 {
             let result = self.home_report("home");
             let value = |s: String| if result.is_null() { "—".into() } else { s };
             let pair = &result["total"];
             return line
-                .child(metric(
-                    self.t("期间下载", "Downloaded"),
+                .child(self.metric_box(
+                    self.t("↓ 期间下载", "↓ Downloaded"),
                     value(bytes(num(&pair["rx"]))),
-                    c.accent,
+                    c.rx,
                 ))
-                .child(metric(
-                    self.t("期间上传", "Uploaded"),
+                .child(self.metric_box(
+                    self.t("↑ 期间上传", "↑ Uploaded"),
                     value(bytes(num(&pair["tx"]))),
-                    c.green,
+                    c.tx,
                 ))
-                .child(metric(
+                .child(self.metric_box(
                     self.t("期间合计", "Total"),
                     value(bytes(total(pair))),
                     c.text,
                 ))
-                .child(metric(
+                .child(self.metric_box(
                     self.t("采集时长", "Coverage"),
                     value(duration(num(&result["covered_ms"]))),
                     c.text,
@@ -673,30 +726,103 @@ impl Desktop {
                 bytes(total(&frame[key]))
             }
         };
-        line.child(metric(
-            self.t("下载速度", "Download"),
-            speed(false),
-            c.accent,
-        ))
-        .child(metric(self.t("上传速度", "Upload"), speed(true), c.green))
-        .child(metric(
-            self.t("今日累计 · 整机", "Today · all"),
-            value("today"),
-            c.text,
-        ))
-        .child(metric(
-            if away {
-                self.t("关窗期间", "While closed")
-            } else {
-                self.t("服务启动以来", "Since start")
-            },
-            value(if away { "away" } else { "session" }),
-            c.text,
-        ))
+        line.child(self.metric_box(self.t("↓ 下载速度", "↓ Download"), speed(false), c.rx))
+            .child(self.metric_box(self.t("↑ 上传速度", "↑ Upload"), speed(true), c.tx))
+            .child(self.metric_box(
+                self.t("今日累计 · 整机", "Today · Machine"),
+                value("today"),
+                c.text,
+            ))
+            .child(self.metric_box(
+                if away {
+                    self.t("关窗期间 · 整机", "While Closed")
+                } else {
+                    self.t("服务启动以来", "Since Start")
+                },
+                value(if away { "away" } else { "session" }),
+                c.text,
+            ))
     }
 
-    fn home_controls(&self, cx: &mut Context<Self>) -> Div {
-        let mut periods = row().flex_wrap().gap_1();
+    fn home_controls(&self, frame: &Value, cx: &mut Context<Self>) -> Div {
+        let mut head_left = col().gap(px(2.)).min_w_0().child(
+            row()
+                .flex_wrap()
+                .gap(px(10.))
+                .child(self.page_title(self.adapter_name(frame, &self.overview.adapter)))
+                .child(self.muted(if num(&frame["saved"]) > 0 {
+                    format!(
+                        "{} {}",
+                        self.t("已保存至", "Saved"),
+                        clock(num(&frame["saved"]) as i64)
+                    )
+                } else {
+                    self.t("正在获取采集状态", "Waiting for collector")
+                        .to_string()
+                })),
+        );
+        if self.overview.period == 0 && frame["away"]["partial"] == true {
+            head_left = head_left.child(self.pill(
+                self.t("关窗期间存在缺口", "Gaps while closed"),
+                self.c.orange,
+                self.c.alert_bg,
+            ));
+        }
+
+        let mut right = row().gap(px(6.)).flex_wrap();
+        if self.overview.period == 0 {
+            let mut spans = self.segments();
+            for secs in [60, 300, 900] {
+                spans = spans.child(self.seg_button(
+                    format!("seconds-{secs}"),
+                    if self.en {
+                        format!("{}m", secs / 60)
+                    } else {
+                        format!("{} 分钟", secs / 60)
+                    },
+                    self.overview.seconds == secs,
+                    cx,
+                    move |this, _, _| {
+                        this.overview.seconds = secs;
+                        this.overview.cursor = None;
+                    },
+                ));
+            }
+            let frozen = self.overview.frozen();
+            right = right
+                .child(spans)
+                .child(self.button(
+                    "switch-unit",
+                    if self.prefs.bits { "Mbps" } else { "MiB/s" },
+                    false,
+                    cx,
+                    |this, _, _| {
+                        this.prefs.bits = !this.prefs.bits;
+                        this.save_prefs();
+                    },
+                ))
+                .child(self.button(
+                    "freeze",
+                    if frozen {
+                        self.t("恢复", "Resume")
+                    } else {
+                        self.t("冻结", "Pause")
+                    },
+                    frozen,
+                    cx,
+                    |this, _, _| this.toggle_freeze(),
+                ));
+        } else if let Some((_, q)) = &self.overview.loaded {
+            let query = q.clone();
+            right = right.child(self.link_button(
+                "view-home-usage",
+                self.t("查看详细用量 ›", "Detailed Usage ›"),
+                cx,
+                move |this, window, cx| this.open_usage(query.clone(), window, cx),
+            ));
+        }
+
+        let mut periods = self.segments();
         for (span, label) in [
             (0, self.t("实时", "Live")),
             (-60, self.t("1 小时", "1h")),
@@ -707,82 +833,28 @@ impl Desktop {
             (90, self.t("90 天", "90d")),
             (365, self.t("1 年", "1y")),
         ] {
-            periods = periods.child(
-                self.button(
-                    format!("period-{span}"),
-                    label,
-                    self.overview.period == span,
-                    cx,
-                    move |this, _, _| {
-                        this.overview.period = span;
-                        this.overview.cursor = None;
-                        this.overview.loaded = None;
-                    },
-                )
-                .px_2(),
-            );
-        }
-        let mut controls = row().gap_1().flex_wrap();
-        if self.overview.period == 0 {
-            for secs in [60, 300, 900] {
-                controls = controls.child(
-                    self.button(
-                        format!("seconds-{secs}"),
-                        format!("{}m", secs / 60),
-                        self.overview.seconds == secs,
-                        cx,
-                        move |this, _, _| {
-                            this.overview.seconds = secs;
-                            this.overview.cursor = None;
-                        },
-                    )
-                    .px_2(),
-                );
-            }
-            let frozen = self.overview.frozen();
-            controls = controls
-                .child(
-                    self.button(
-                        "switch-unit",
-                        if self.prefs.bits { "bps" } else { "B/s" },
-                        false,
-                        cx,
-                        |this, _, _| {
-                            this.prefs.bits = !this.prefs.bits;
-                            this.save_prefs();
-                        },
-                    )
-                    .px_2(),
-                )
-                .child(
-                    self.button(
-                        "freeze",
-                        if frozen {
-                            self.t("恢复", "Resume")
-                        } else {
-                            self.t("冻结", "Pause")
-                        },
-                        frozen,
-                        cx,
-                        |this, _, _| this.toggle_freeze(),
-                    )
-                    .px_2(),
-                );
-        } else if let Some((_, q)) = &self.overview.loaded {
-            let query = q.clone();
-            controls = controls.child(self.button(
-                "view-home-usage",
-                self.t("查看详细用量", "Usage details"),
-                false,
+            periods = periods.child(self.seg_button(
+                format!("period-{span}"),
+                label,
+                self.overview.period == span,
                 cx,
-                move |this, window, cx| this.open_usage(query.clone(), window, cx),
+                move |this, _, _| {
+                    this.overview.period = span;
+                    this.overview.cursor = None;
+                    this.overview.loaded = None;
+                },
             ));
         }
-        row()
-            .flex_wrap()
-            .justify_between()
-            .child(periods)
-            .child(controls)
+        col()
+            .gap(px(8.))
+            .child(
+                row()
+                    .flex_wrap()
+                    .justify_between()
+                    .child(head_left)
+                    .child(right),
+            )
+            .child(row().flex_wrap().justify_between().child(periods))
     }
 
     fn ranking(&self, cx: &mut Context<Self>) -> Div {
@@ -791,11 +863,10 @@ impl Desktop {
         let mut card = self.card().flex_1().min_w(px(300.)).gap_2().child(
             row()
                 .justify_between()
-                .child(self.title(self.t("应用排行", "Top apps")))
-                .child(self.button(
+                .child(self.title(self.t("应用排行", "Top Apps")))
+                .child(self.link_button(
                     "all-apps",
-                    self.t("全部应用", "All apps"),
-                    false,
+                    self.t("全部应用 ›", "All Apps ›"),
                     cx,
                     |this, window, cx| {
                         this.set_apps_mode("apps");
@@ -811,11 +882,18 @@ impl Desktop {
             )));
         }
         if !historic {
-            let mut choices = row().flex_wrap().gap_1();
+            let mut choices = self.segments();
             for (index, (view, label)) in [
-                (Rank::Live, self.t("实时", "Live").to_string()),
-                (Rank::Chart, format!("{}m", home.seconds / 60)),
-                (Rank::Away, self.t("关窗期间", "While closed").to_string()),
+                (Rank::Live, self.t("实时速度", "Live Rate").to_string()),
+                (
+                    Rank::Chart,
+                    if self.en {
+                        format!("Last {}m", home.seconds / 60)
+                    } else {
+                        format!("近 {} 分钟", home.seconds / 60)
+                    },
+                ),
+                (Rank::Away, self.t("关窗期间", "While Closed").to_string()),
             ]
             .into_iter()
             .enumerate()
@@ -823,19 +901,15 @@ impl Desktop {
                 if view == Rank::Away && self.data["away"].is_null() {
                     continue;
                 }
-                choices = choices.child(
-                    self.button(
-                        format!("rank-{index}"),
-                        label,
-                        home.rank == view,
-                        cx,
-                        move |this, _, _| this.overview.rank = view,
-                    )
-                    .h(px(26.))
-                    .px_2(),
-                );
+                choices = choices.child(self.seg_button(
+                    format!("rank-{index}"),
+                    label,
+                    home.rank == view,
+                    cx,
+                    move |this, _, _| this.overview.rank = view,
+                ));
             }
-            card = card.child(choices);
+            card = card.child(row().child(choices));
         }
         let live = !historic && home.rank == Rank::Live;
         let source = if historic {
@@ -871,13 +945,16 @@ impl Desktop {
                 self.t("暂无应用记录", "No app activity")
             }));
         }
-        for (i, entry) in leaders.iter().take(4).enumerate() {
+        for (i, entry) in leaders.iter().take(5).enumerate() {
             let name = txt(&entry["name"]).to_owned();
             let mut line = row()
                 .id(("top-app", i))
-                .py_1()
+                .py(px(6.))
+                .px(px(4.))
+                .border_t_1()
+                .border_color(c.rule)
                 .cursor_pointer()
-                .hover(move |s| s.bg(c.soft))
+                .hover(move |s| s.bg(c.hover))
                 .child(div().min_w_0().flex_1().child(self.app_label(&name)));
             if !limited {
                 let value = |k: &str| {
@@ -888,11 +965,8 @@ impl Desktop {
                     }
                 };
                 line = line
-                    .child(
-                        self.muted(format!("↓ {}", value("rx")))
-                            .text_color(c.accent),
-                    )
-                    .child(self.muted(format!("↑ {}", value("tx"))).text_color(c.green));
+                    .child(self.muted(format!("↓ {}", value("rx"))).text_color(c.rx))
+                    .child(self.muted(format!("↑ {}", value("tx"))).text_color(c.tx));
             }
             let extra = if live {
                 format!("{} TCP", num(&entry["count"]))
@@ -930,19 +1004,19 @@ impl Desktop {
 
     fn timeline(&self, cx: &mut Context<Self>) -> Div {
         let data = &self.data;
+        let c = self.c;
         let mut card = self.card().flex_1().min_w(px(270.)).gap_2().child(
             row()
                 .justify_between()
-                .child(self.title(self.t("最近采集事件", "Recent events")))
-                .child(self.button(
+                .child(self.title(self.t("最近采集事件", "Recent Events")))
+                .child(self.link_button(
                     "all-events",
-                    self.t("全部事件", "All events"),
-                    false,
+                    self.t("全部事件 ›", "All Events ›"),
                     cx,
                     |this, window, cx| this.go(Page::Guard, window, cx),
                 )),
         );
-        let mut events: Vec<_> = rows(&data["alerts"]).iter().take(3).cloned().collect();
+        let mut events: Vec<_> = rows(&data["alerts"]).iter().take(4).cloned().collect();
         let away = &data["away"];
         if !away.is_null() {
             let elapsed = duration(num(&away["to"]).saturating_sub(num(&away["from"])));
@@ -959,40 +1033,88 @@ impl Desktop {
             events.push(json!({"at":data["started"],"title":self.t("采集已启动","Collection started"),"detail":data["mode"]}));
         }
         events.sort_by_key(|e| std::cmp::Reverse(num(&e["at"])));
-        for e in events.into_iter().take(3) {
-            let color = if e["warn"] == true {
-                self.c.orange
-            } else {
-                self.c.text
-            };
+        let list_len = events.len().min(4);
+        for (i, e) in events.into_iter().take(4).enumerate() {
+            let is_warn = e["warn"] == true;
+            let dot_color = if is_warn { c.orange } else { c.accent };
+            let title_color = if is_warn { c.orange } else { c.text };
             card = card.child(
                 row()
+                    .relative()
                     .items_start()
-                    .child(self.muted(clock(num(&e["at"]) as i64)).flex_shrink_0())
+                    .gap(px(10.))
+                    .py(px(4.))
+                    .child(
+                        col()
+                            .items_center()
+                            .gap_0()
+                            .pt(px(5.))
+                            .flex_shrink_0()
+                            .child(div().size(px(7.)).rounded_full().bg(dot_color))
+                            .when(i + 1 < list_len, |d| {
+                                d.child(div().w(px(1.)).h(px(24.)).mt(px(3.)).bg(c.rule))
+                            }),
+                    )
                     .child(
                         col()
                             .flex_1()
                             .min_w_0()
-                            .gap_0()
-                            .child(div().text_color(color).child(txt(&e["title"]).to_owned()))
-                            .child(self.muted(txt(&e["detail"]).to_owned()).truncate()),
+                            .gap(px(2.))
+                            .child(
+                                row()
+                                    .justify_between()
+                                    .child(
+                                        div()
+                                            .text_size(px(12.5))
+                                            .text_color(title_color)
+                                            .truncate()
+                                            .child(txt(&e["title"]).to_owned()),
+                                    )
+                                    .child(
+                                        self.muted(clock(num(&e["at"]) as i64))
+                                            .text_size(px(11.))
+                                            .flex_shrink_0(),
+                                    ),
+                            )
+                            .child(
+                                self.muted(txt(&e["detail"]).to_owned())
+                                    .text_size(px(11.5))
+                                    .truncate(),
+                            ),
                     ),
             );
         }
         card
     }
 
-    pub(super) fn overview_page(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn overview_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         self.update_home_queries();
+        let wide = window.viewport_size().width >= px(980.);
         let (frame, _) = self.live_frame();
+        let c = self.c;
         let id = &self.overview.adapter;
         let mut chart = self
             .card()
-            .child(self.home_controls(cx))
+            .child(self.home_controls(frame, cx))
             .child(self.home_metrics());
-        let mut footer = row().flex_wrap().justify_between();
+        let mut footer = row()
+            .flex_wrap()
+            .justify_between()
+            .pt(px(4.))
+            .border_t_1()
+            .border_color(c.rule);
+        let plot_frame = |inner: Div| {
+            div()
+                .w_full()
+                .p(px(10.))
+                .rounded(px(6.))
+                .bg(c.bg)
+                .border_1()
+                .border_color(c.border)
+                .child(inner)
+        };
         if self.overview.period == 0 {
-            chart = chart.child(self.live_plot(cx));
+            chart = chart.child(plot_frame(self.live_plot(cx)));
             let link = rows(&frame["links"])
                 .iter()
                 .find(|link| link["id"] == *id)
@@ -1014,18 +1136,18 @@ impl Desktop {
                         self.t("冻结于", "Paused at"),
                         clock(num(&frame["at"]) as i64)
                     ))
-                    .text_color(self.c.orange),
+                    .text_color(c.orange),
                 );
             } else if frame["away"]["partial"] == true {
                 footer = footer.child(
                     self.muted(self.t("关窗期间存在采集缺口", "Coverage gaps while closed"))
-                        .text_color(self.c.orange),
+                        .text_color(c.orange),
                 );
             }
         } else {
             let result = self.home_report("home");
             if let Some((_, q)) = &self.overview.loaded {
-                chart = chart.child(self.usage_chart(result, q, Some(id), cx));
+                chart = chart.child(plot_frame(self.usage_chart(result, q, Some(id), cx)));
                 let range = if self.overview.period < 0 {
                     format!(
                         "{} – {}",
@@ -1048,18 +1170,33 @@ impl Desktop {
                     chart.child(self.muted(self.t("等待采集服务", "Waiting for the collector")));
             }
         }
-        col()
+        let split = if wide {
+            row()
+                .items_start()
+                .gap_3()
+                .child(self.ranking(cx))
+                .child(self.timeline(cx))
+        } else {
+            col()
+                .gap_3()
+                .child(self.ranking(cx))
+                .child(self.timeline(cx))
+        };
+        let main = col()
+            .flex_1()
+            .min_w_0()
             .gap_3()
-            .child(self.adapters(cx))
             .child(chart.child(footer))
-            .child(
-                row()
-                    .items_start()
-                    .flex_wrap()
-                    .gap_3()
-                    .child(self.ranking(cx))
-                    .child(self.timeline(cx)),
-            )
+            .child(split);
+        if wide {
+            row()
+                .items_start()
+                .gap_3()
+                .child(self.adapters(true, cx))
+                .child(main)
+        } else {
+            col().gap_3().child(self.adapters(false, cx)).child(main)
+        }
     }
 }
 

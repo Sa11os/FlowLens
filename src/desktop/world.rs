@@ -759,14 +759,14 @@ impl Desktop {
             .filter(|(_, g)| !g.special)
             .collect::<Vec<_>>();
         ranked.sort_by_key(|(_, group)| std::cmp::Reverse((group.amount, group.ips.len())));
-        let mut controls = row().flex_wrap();
+        let mut controls = self.segments();
         for (days, label) in [
-            (0, self.t("实时会话", "Live session")),
+            (0, self.t("实时会话", "Live Session")),
             (1, self.t("今天", "Today")),
-            (7, self.t("近 7 天", "7 days")),
-            (30, self.t("近 30 天", "30 days")),
+            (7, self.t("近 7 天", "7d")),
+            (30, self.t("近 30 天", "30d")),
         ] {
-            controls = controls.child(self.button(
+            controls = controls.child(self.seg_button(
                 format!("period-{days}"),
                 label,
                 m.days == days,
@@ -783,16 +783,16 @@ impl Desktop {
                 },
             ));
         }
-        let mut metrics = row().flex_wrap();
+        let mut metrics = self.segments();
         for (metric, label) in [
             (Metric::Total, self.t("总流量", "Total")),
             (Metric::Download, self.t("下载", "Download")),
             (Metric::Upload, self.t("上传", "Upload")),
-            (Metric::Hosts, self.t("IP 数量", "IP count")),
+            (Metric::Hosts, self.t("IP 数量", "IPs")),
             (Metric::Speed, self.t("实时速度", "Speed")),
         ] {
             if live || metric != Metric::Speed {
-                metrics = metrics.child(self.button(
+                metrics = metrics.child(self.seg_button(
                     format!("metric-{label}"),
                     label,
                     metric == m.metric,
@@ -801,36 +801,46 @@ impl Desktop {
                 ));
             }
         }
-        let stats = self
-            .card()
-            .flex_row()
-            .child(stat(
-                self,
-                self.t("国家 / 地区", "Regions"),
-                ranked.len().to_string(),
-                c.text,
-            ))
-            .child(stat(
-                self,
-                self.t("已定位公网 IP", "Public IPs mapped"),
-                format!("{} / {}", scene.resolved, scene.public),
-                c.accent,
-            ))
-            .child(stat(
-                self,
-                self.t("主要访问地区", "Top region"),
-                ranked
-                    .first()
-                    .map(|(_, g)| g.name.clone())
-                    .unwrap_or_else(|| "—".into()),
-                c.text,
-            ))
-            .child(stat(
-                self,
-                self.t("内网 / 代理 IP", "Local / proxy IPs"),
-                scene.special.to_string(),
-                c.green,
-            ));
+        let wide = window.viewport_size().width >= px(980.);
+        let v1 = self.vital_card(
+            c.accent,
+            self.t("国家 / 地区", "Countries / Regions"),
+            ranked.len().to_string(),
+            c.text,
+            self.t("已解析公网目的地", "Resolved public destinations"),
+        );
+        let v2 = self.vital_card(
+            c.rx,
+            self.t("已定位公网 IP", "Resolved Public IPs"),
+            format!("{} / {}", scene.resolved, scene.public),
+            c.rx,
+            self.t("已定位 / 总公网 IP", "Located / total public IPs"),
+        );
+        let v3 = self.vital_card(
+            c.tx,
+            self.t("主要访问地区", "Top Destination"),
+            ranked
+                .first()
+                .map(|(_, g)| g.name.clone())
+                .unwrap_or_else(|| "—".into()),
+            c.text,
+            self.t("流量占比最高", "Highest traffic share"),
+        );
+        let v4 = self.vital_card(
+            c.green,
+            self.t("内网 / 代理 IP", "LAN / Proxy IPs"),
+            scene.special.to_string(),
+            c.text,
+            self.t("本地与虚拟隧道地址", "Local & virtual tunnel addresses"),
+        );
+        let stats = if wide {
+            row().gap_3().child(v1).child(v2).child(v3).child(v4)
+        } else {
+            col()
+                .gap_2()
+                .child(row().gap_2().child(v1).child(v2))
+                .child(row().gap_2().child(v3).child(v4))
+        };
         let toolbar = row()
             .flex_wrap()
             .child(self.button(
@@ -906,21 +916,23 @@ impl Desktop {
             map = map.child(local);
         }
         let side = self.map_ranking(&scene, &ranked, cx);
-        let layout = if window.viewport_size().width >= px(1040.) {
+        let layout = if window.viewport_size().width >= px(980.) {
             row()
                 .items_start()
+                .gap_3()
                 .child(map.flex_1())
-                .child(div().w(px(270.)).flex_shrink_0().child(side))
+                .child(div().w(px(300.)).flex_shrink_0().child(side))
         } else {
-            col().child(map).child(side)
+            col().gap_3().child(map).child(side)
         };
         let mut page = col()
+            .gap_3()
             .child(
                 row()
                     .flex_wrap()
                     .justify_between()
-                    .child(controls)
-                    .child(metrics),
+                    .child(self.page_title(self.t("访问地图", "World Map")))
+                    .child(row().flex_wrap().gap_2().child(controls).child(metrics)),
             )
             .child(stats);
         if !live && report["more"] == true {

@@ -92,22 +92,23 @@ impl Desktop {
     }
 
     fn protection_summary(&self, cx: &mut Context<Self>) -> Div {
-        let mut profiles = self.card().flex_1().min_w(px(255.)).child(
+        let c = self.c;
+        let mut profiles = self.card().flex_1().min_w(px(260.)).child(
             row()
                 .justify_between()
                 .flex_wrap()
                 .child(self.title(self.t("Windows 防火墙", "Windows Firewall")))
-                .child(self.button(
-                    "firewall",
-                    self.t("高级设置", "Advanced"),
-                    false,
+                .child(self.link_button(
+                    "refresh-fw",
+                    self.t("刷新状态", "Refresh"),
                     cx,
-                    |this, _, _| this.send("firewall"),
+                    |this, _, _| this.send("refresh"),
                 )),
         );
         if let Some(err) = self.data["profile_error"].as_str() {
-            profiles = profiles.child(self.muted(err.to_owned()).text_color(self.c.orange));
+            profiles = profiles.child(self.muted(err.to_owned()).text_color(c.orange));
         } else {
+            let mut tiles = row().flex_wrap().gap_2();
             for profile in rows(&self.data["profiles"]) {
                 let enabled = profile["enabled"] == true;
                 let label = if enabled {
@@ -115,31 +116,45 @@ impl Desktop {
                 } else {
                     self.t("已关闭", "Disabled")
                 };
-                profiles = profiles.child(
+                tiles = tiles.child(
                     row()
+                        .flex_1()
+                        .min_w(px(110.))
                         .justify_between()
-                        .child(self.profile_name(txt(&profile["name"])).to_owned())
+                        .px(px(12.))
+                        .py(px(10.))
+                        .rounded(px(7.))
+                        .bg(c.bg)
+                        .border_1()
+                        .border_color(c.rule)
                         .child(
                             div()
-                                .text_color(if enabled { self.c.green } else { self.c.red })
+                                .text_size(px(12.5))
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(self.profile_name(txt(&profile["name"])).to_owned()),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(if enabled { c.green } else { c.red })
                                 .child(label),
                         ),
                 );
             }
+            profiles = profiles.child(tiles);
         }
         profiles = profiles.child(self.muted(self.t(
-            "本地配置每 30 秒刷新，防护状态受组策略影响。",
+            "本地配置每 30 秒刷新，实际防护受组策略影响。",
             "Local profiles refresh every 30s. Group policy may override them.",
         )));
-        let mut blocked = self.card().flex_1().min_w(px(255.)).child(
+        let mut blocked = self.card().flex_1().min_w(px(260.)).child(
             row()
                 .justify_between()
                 .flex_wrap()
-                .child(self.title(self.t("已阻止的应用", "Blocked apps")))
-                .child(self.button(
+                .child(self.title(self.t("已阻止的应用", "Blocked Apps")))
+                .child(self.link_button(
                     "choose-app",
-                    self.t("选择应用", "Choose app"),
-                    false,
+                    self.t("选择联网应用 ›", "Browse Apps ›"),
                     cx,
                     |this, window, cx| {
                         this.set_apps_mode("apps");
@@ -213,7 +228,7 @@ impl Desktop {
             cx,
         );
         self.read_event_filter(cx);
-        let mut ranges = row().flex_wrap();
+        let mut ranges = self.segments();
         for (days, label) in [
             (1, self.t("今天", "Today")),
             (7, self.t("7 天", "7d")),
@@ -222,7 +237,7 @@ impl Desktop {
             (1095, self.t("3 年", "3y")),
             (0, self.t("自定义", "Custom")),
         ] {
-            ranges = ranges.child(self.button(
+            ranges = ranges.child(self.seg_button(
                 format!("event-period-{days}"),
                 label,
                 self.guard.days == days,
@@ -244,13 +259,13 @@ impl Desktop {
                 },
             ));
         }
-        let mut filters = row().flex_wrap();
+        let mut filters = self.segments();
         for (level, title) in [
             ("all", self.t("全部", "All")),
-            ("warn", self.t("提醒", "Warnings")),
+            ("warn", self.t("提醒", "Warn")),
             ("info", self.t("信息", "Info")),
         ] {
-            filters = filters.child(self.button(
+            filters = filters.child(self.seg_button(
                 format!("event-level-{level}"),
                 title,
                 self.guard.level == level,
@@ -428,6 +443,20 @@ impl Desktop {
             }
         }
         col()
+            .gap_3()
+            .child(
+                row()
+                    .justify_between()
+                    .flex_wrap()
+                    .child(self.page_title(self.t("事件与防护", "Events & Firewall")))
+                    .child(self.button(
+                        "firewall",
+                        self.t("高级防火墙", "Windows Firewall"),
+                        false,
+                        cx,
+                        |this, _, _| this.send("firewall"),
+                    )),
+            )
             .child(self.protection_summary(cx))
             .child(card.child(list))
     }
